@@ -57,6 +57,16 @@ beforeEach(async () => {
       response.end('missing');
       return;
     }
+    if (request.url === '/headers') {
+      response.setHeader('content-type', 'text/html');
+      response.setHeader('set-cookie', [
+        'a=1; Expires=Wed, 21 Oct 2026 07:28:00 GMT',
+        'b=2',
+      ]);
+      response.setHeader('x-robots-tag', ['noindex', 'nofollow']);
+      response.end('<title>headers</title>');
+      return;
+    }
     if (request.url === '/server-error') {
       response.writeHead(500, { 'content-type': 'text/html' });
       response.end('<h1>error</h1>');
@@ -77,6 +87,37 @@ beforeEach(async () => {
 afterEach(async () => {
   await Promise.all(fetchers.splice(0).map((f) => f.onModuleDestroy()));
   await server.close();
+});
+
+describe('SafeFetcherService — response headers', () => {
+  async function fetchHeaders(): Promise<Record<string, string>> {
+    const fetcher = createFetcher(
+      RELAXED_TEST_POLICY,
+      fakeResolver([LOOPBACK_V4]).resolver,
+    );
+    return (await fetcher.fetchPage(urlOf('/headers'))).headers;
+  }
+
+  it('joins a repeated list header with commas', async () => {
+    const headers = await fetchHeaders();
+    expect(headers['x-robots-tag']).toBe('noindex, nofollow');
+  });
+
+  it('excludes Set-Cookie, which cannot be joined safely', async () => {
+    // Its Expires attribute contains a comma, so joined cookies can't be
+    // split again; no check needs them, and audits are public.
+    const headers = await fetchHeaders();
+    expect(Object.keys(headers)).not.toContain('set-cookie');
+  });
+
+  it('has no prototype, so a missing header is never an inherited property', async () => {
+    const headers = await fetchHeaders();
+    expect(Object.getPrototypeOf(headers)).toBeNull();
+    expect(headers['constructor']).toBeUndefined();
+    // `in` also searches the prototype chain.
+    expect('toString' in headers).toBe(false);
+    expect(headers['__proto__']).toBeUndefined();
+  });
 });
 
 describe('SafeFetcherService — allowed request', () => {

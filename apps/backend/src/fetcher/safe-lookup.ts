@@ -46,7 +46,6 @@ async function resolveAllowed(
   isAllowedAddress: (ip: string) => boolean,
   family: number | string | undefined,
 ): Promise<[ResolvedAddress, ...ResolvedAddress[]]> {
-  // Validated before DNS: an unsupported family fails without a lookup.
   const wanted = toFamily(family);
 
   let answer: ResolvedAddress[];

@@ -16,8 +16,8 @@ import {
   UnsupportedContentTypeError,
   UpstreamUnreachableError,
 } from '../../../src/fetcher/fetcher.errors.js';
+import { ignoreExpectedAbort } from '../../../src/fetcher/read-html-body.js';
 import {
-  ignoreExpectedAbort,
   MAX_BODY_BYTES,
   SafeFetcherService,
 } from '../../../src/fetcher/service/safe-fetcher.service.js';
@@ -178,6 +178,23 @@ describe('Non-2xx responses are results without a body', () => {
     replies['/'] = { status: 302, headers: {}, body: 'moved' };
     const result = await fetcher.fetchPage(urlOf('/'));
     expect(result).toMatchObject({ status: 302, body: null });
+  });
+});
+
+describe('Successful responses without content (204, 205)', () => {
+  // Valid HTTP responses without page content, not unsupported media types:
+  // reported as results with body null (ADR 0002, rule 7). The caller
+  // decides whether HTML checks can run.
+  it.each<[number, Record<string, string>]>([
+    [204, {}],
+    [204, { 'content-type': HTML }],
+    [205, {}],
+    [205, { 'content-type': HTML }],
+  ])('returns HTTP %i with headers %j and no body', async (status, headers) => {
+    replies['/'] = { status, headers };
+    const result = await fetcher.fetchPage(urlOf('/'));
+    expect(result).toMatchObject({ status, body: null });
+    expect(result.headers['content-type']).toBe(headers['content-type']);
   });
 });
 

@@ -28,10 +28,15 @@ export interface RedirectHop {
 /** The response of the audited page. 4xx/5xx are results, not errors. */
 export interface FetchResult {
   status: number;
+  /**
+   * Lowercase names; repeated headers joined with ", ". Set-Cookie is
+   * excluded. A null-prototype object: only real headers are found.
+   */
   headers: Record<string, string>;
   finalUrl: URL;
   /** Redirects followed before the final response, in order. */
   redirects: RedirectHop[];
+  /** The decoded HTML; null for non-2xx, 204 and 205 responses. */
   body: string | null;
 }
 
@@ -51,11 +56,13 @@ export interface FetchPageOptions {
 /** ADR 0002, rule 6: default and maximum decoded body size (5 MiB). */
 export const MAX_BODY_BYTES = 5 * 1024 * 1024;
 
-export { ignoreExpectedAbort } from '../read-html-body.js';
-
 const REDIRECT_STATUSES: ReadonlySet<number> = new Set([
   301, 302, 303, 307, 308,
 ]);
+
+// Successful, but without page content by definition (RFC 9110 §15.3.5,
+// §15.3.6): reported with body null, not as an unsupported Content-Type.
+const NO_CONTENT_STATUSES: ReadonlySet<number> = new Set([204, 205]);
 
 // undici's own timeouts: a second layer behind the deadline.
 const TIMEOUT_CODES: ReadonlySet<string> = new Set([
@@ -64,7 +71,7 @@ const TIMEOUT_CODES: ReadonlySet<string> = new Set([
   'UND_ERR_BODY_TIMEOUT',
 ]);
 
-// Socket and TLS error codes that mean "the website could not be reached".
+// Socket error codes that mean "the website could not be reached".
 const UNREACHABLE_CODES: ReadonlySet<string> = new Set([
   'ECONNREFUSED',
   'ECONNRESET',
@@ -74,6 +81,39 @@ const UNREACHABLE_CODES: ReadonlySet<string> = new Set([
   'EPIPE',
   'UND_ERR_SOCKET',
 ]);
+
+// Certificate verification failures, as Node reports them on error.code:
+// the OpenSSL X509_V_ERR_* names from the Node.js TLS docs ("X509
+// certificate error codes"), without CRL codes (no CRLs are used) and
+// OUT_OF_MEM (a local failure). Plus Node's own hostname check.
+const TLS_ERROR_CODES: ReadonlySet<string> = new Set([
+  'UNABLE_TO_GET_ISSUER_CERT',
+  'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
+  'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  'UNABLE_TO_DECRYPT_CERT_SIGNATURE',
+  'UNABLE_TO_DECODE_ISSUER_PUBLIC_KEY',
+  'CERT_SIGNATURE_FAILURE',
+  'CERT_NOT_YET_VALID',
+  'CERT_HAS_EXPIRED',
+  'ERROR_IN_CERT_NOT_BEFORE_FIELD',
+  'ERROR_IN_CERT_NOT_AFTER_FIELD',
+  'DEPTH_ZERO_SELF_SIGNED_CERT',
+  'SELF_SIGNED_CERT_IN_CHAIN',
+  'CERT_CHAIN_TOO_LONG',
+  'CERT_REVOKED',
+  'INVALID_CA',
+  'PATH_LENGTH_EXCEEDED',
+  'INVALID_PURPOSE',
+  'CERT_UNTRUSTED',
+  'CERT_REJECTED',
+  'HOSTNAME_MISMATCH',
+  'ERR_TLS_CERT_ALTNAME_INVALID',
+]);
+
+// Handshake and protocol failures: Node names every OpenSSL SSL error
+// "ERR_SSL_" + its reason (e.g. ERR_SSL_WRONG_VERSION_NUMBER,
+// ERR_SSL_SSL/TLS_ALERT_HANDSHAKE_FAILURE), so they can't be listed.
+const TLS_PROTOCOL_ERROR_PREFIX = 'ERR_SSL_';
 
 /**
  * The only way the API makes requests to user-supplied URLs
@@ -156,9 +196,10 @@ export class SafeFetcherService implements OnModuleDestroy {
 
       // Non-2xx responses (incl. 3xx without Location) are results; their
       // body is not read, whatever its Content-Type (ADR 0002, rule 8).
+      // 204 and 205 have no page content: results with body null (rule 7).
       const isSuccess = response.statusCode >= 200 && response.statusCode < 300;
       let body: string | null = null;
-      if (isSuccess) {
+      if (isSuccess && !NO_CONTENT_STATUSES.has(response.statusCode)) {
         body = await readHtmlBody(response, maxBytes);
       } else {
         discardBody(response.body);
@@ -202,7 +243,11 @@ export function toFetcherError(error: unknown): unknown {
   if (TIMEOUT_CODES.has(code)) {
     return new FetchTimeoutError({ cause: error });
   }
-  if (UNREACHABLE_CODES.has(code)) {
+  if (
+    UNREACHABLE_CODES.has(code) ||
+    TLS_ERROR_CODES.has(code) ||
+    code.startsWith(TLS_PROTOCOL_ERROR_PREFIX)
+  ) {
     return new UpstreamUnreachableError({ cause: error });
   }
   return error;
@@ -231,9 +276,15 @@ function checkLimit(
 function toHeaderRecord(
   headers: Record<string, string | string[] | undefined>,
 ): Record<string, string> {
-  const record: Record<string, string> = {};
+  // No prototype: a lookup such as record['constructor'] finds only real
+  // headers, and a header named "__proto__" is a plain property.
+  const record = Object.create(null) as Record<string, string>;
   for (const [name, value] of Object.entries(headers)) {
-    if (value !== undefined) {
+    // Set-Cookie can't be joined with commas (its Expires contains one),
+    // and no check needs another site's cookies.
+    if (value !== undefined && name !== 'set-cookie') {
+      // Repeated list headers (X-Robots-Tag, Link, ...) may be joined with
+      // ", " without changing their meaning (RFC 9110 §5.3).
       record[name] = Array.isArray(value) ? value.join(', ') : value;
     }
   }

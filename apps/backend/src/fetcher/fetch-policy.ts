@@ -33,7 +33,6 @@ export const STRICT_FETCH_POLICY: FetchPolicy = Object.freeze({
 export const systemResolver: Resolver = async (hostname) => {
   const answers = await lookup(hostname, { all: true, order: 'verbatim' });
   return answers.map(({ address, family }) => {
-    // Fail closed: an unknown family is an error, never guessed as IPv4.
     if (!isIpFamily(family)) {
       throw new Error(`Unexpected address family: ${family}`);
     }
