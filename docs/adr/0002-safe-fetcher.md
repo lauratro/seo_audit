@@ -34,7 +34,7 @@ Every outbound request to a user-supplied URL goes through one `SafeFetcher` bui
 |---|---|
 | Invalid URL, blocked scheme/port/credentials/host/address (also after a redirect) | 400 |
 | Domain not found (`ENOTFOUND`) or without addresses (`ENODATA`), too many redirects, response too large, unsupported or missing Content-Type, unknown or stacked Content-Encoding, disallowed by robots.txt | 422 |
-| Temporary DNS failure, connection refused/reset, TLS error (certificate verification failure, handshake or protocol error; verification is never disabled) | 502 |
+| Temporary DNS failure, connection refused/reset (also while reading the body), TLS error (certificate verification failure, handshake or protocol error; verification is never disabled), corrupt compressed body (the declared `Content-Encoding` cannot be decoded: the site sent a broken response) | 502 |
 | Deadline exceeded | 504 |
 
 Callers other than the API (robots.txt, `LinkChecker`) handle the typed errors themselves; e.g. a link that times out is *unverified*, never a 504.

@@ -29,9 +29,9 @@ SafeFetcher is split into three tasks (design in ADR 0002, rules summarised in `
 
 - [x] **1.7 IP policy** — `fetcher/ip-policy.ts`, pure, fail-closed function `isAllowedAddress(ip)`; `ipaddr.js` for parsing and matching, but an explicit range table with RFC comments, built from the IANA IPv4/IPv6 Special-Purpose Address Registries (snapshot date in the file; every entry blocked, whether or not marked "globally reachable"), instead of trusting `range() === 'unicast'` alone. IPv4 allowed only if in no table range; IPv6 allowed only inside `2000::/3` and in no table range there; IPv4-mapped IPv6 checked as IPv4; 6to4, Teredo, NAT64 blocked; only canonical text accepted.
   *Done when:* table-driven tests cover every table entry (first and last address plus a neighbouring public address), public IPv4/IPv6, IPv4-mapped and transition forms, non-canonical and unparseable input.
-- [ ] **1.8 URL policy** — `fetcher/url-policy.ts`: scheme, credentials, default ports only, `localhost`/`*.localhost`/single-label hosts, IP literals checked with ip-policy; `fetcher.errors.ts` with the first typed errors.
+- [x] **1.8 URL policy** — `fetcher/url-policy.ts`: scheme, credentials, default ports only, `localhost`/`*.localhost`/single-label hosts, IP literals checked with ip-policy; `fetcher.errors.ts` with the first typed errors.
   *Done when:* table-driven tests pass, including `http://127.0.0.1`, `http://[::ffff:7f00:1]`, `http://169.254.169.254`.
-- [ ] **1.9 Safe HTTP client** — `fetcher/service/safe-fetcher.service.ts` + `fetcher/module/fetcher.module.ts`: undici Agent with checked `lookup`, manual redirects (max 5, each re-checked), whole-operation deadline, 5 MB decoded-size limit, `text/html` only on the final 2xx page response (missing Content-Type rejected), per-call limits can only tighten (max 10 s / 5 MB; robots.txt 500 KiB), User-Agent, 4xx/5xx returned as results; exception filter at the API boundary with the ADR 0002 mapping (400/422/502/504) and error codes in `packages/shared`. The relaxed test policy exists only in test code.
+- [x] **1.9 Safe HTTP client** — `fetcher/service/safe-fetcher.service.ts` + `fetcher/module/fetcher.module.ts`: undici Agent with checked `lookup`, manual redirects (max 5, each re-checked), whole-operation deadline, 5 MB decoded-size limit, `text/html` only on the final 2xx page response (missing Content-Type rejected), per-call limits can only tighten (max 10 s / 5 MB; robots.txt 500 KiB), User-Agent, 4xx/5xx returned as results; exception filter at the API boundary with the ADR 0002 mapping (400/422/502/504) and error codes in `packages/shared`. The relaxed test policy exists only in test code.
   *Done when:* tests with a real undici Agent and a fake resolver cover private address, DNS rebinding, mixed addresses, redirect to metadata/localhost, 6 redirects, > 5 MB (plain and gzip), slow body, missing and non-HTML Content-Type; a test proves the module wires the strict policy.
 - [ ] **1.10 Engine + first checks** — `Check` contract, engine service that parses once with cheerio; checks `title_presence`, `title_length`, `title_pixel_width`, `meta_description_presence`, `meta_description_length`, `h1_presence`, `h1_multiple` with fixtures for each status they return; `thresholds.ts` with sources.
   *Open decision before this task:* one check module may produce several granular results (e.g. `title.check.ts` → three CheckIds); adapt the single-`id` contract in `apps/backend/CLAUDE.md`.
@@ -79,6 +79,15 @@ Demo: report with "AI suggestion" cards tied to measured findings; the 30-second
 - [ ] **4.5 AI section in the report** — visually distinct, labelled "AI suggestion".
 - [ ] **4.6 Content** — 2 guides (`initial_render`, `meta_description_length` suggested), Search Console with sitemap, privacy-friendly analytics, one conversion (audits started from home).
 - [ ] **4.7 Final README** — screenshots, live link, architectural choices, the tool's audit of its own home page.
+
+---
+
+## Known issues
+
+- **Intermittent failure in a SafeFetcher Content-Type test** (found while closing task 1.9, 14 Dec 2026).
+  - *Observed:* `safe-fetcher.content.spec.ts > Content-Type of the final 2xx response > rejects "application/json"` failed twice: once in a full `npm test` run and once with only that file running. It failed with "expected an error, but none was thrown": `fetchPage` resolved instead of throwing `UnsupportedContentTypeError`. About 45 later runs (on the 1.9 commit and the commit before it, alone and in the full suite) all passed. The test checks code that 1.9's final fixes did not change.
+  - *Hypothesis, not confirmed:* the request reached a different server. The test server listens on `::` with a random port, while the fake resolver sends requests to `127.0.0.1`. If another process (or a parallel test, e.g. the TLS spec, which binds `127.0.0.1`) holds the same port on `127.0.0.1`, macOS may route the connection to the more specific bind; any non-2xx reply from that server is a result, not an error. No port collision has been observed.
+  - *Next step if it recurs:* log the response status and server port in the failing test; if the hypothesis holds, bind the test server to the loopback address the resolver returns.
 
 ---
 

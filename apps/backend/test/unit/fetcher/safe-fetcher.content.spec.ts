@@ -244,6 +244,21 @@ describe('Content-Encoding', () => {
     expect((error as Error).cause).not.toBeInstanceOf(errors.SocketError);
   });
 
+  it('maps a connection reset in an uncompressed body to UpstreamUnreachableError', async () => {
+    // The server promises more bytes than it sends, then drops the socket.
+    replies['/'] = {
+      headers: { 'content-type': HTML, 'content-length': 1000 },
+      stream: (response) => {
+        response.write(PAGE.slice(0, 10), () => {
+          response.socket?.destroy();
+        });
+      },
+    };
+    const error = await errorOf(fetcher.fetchPage(urlOf('/')));
+    expect(error).toBeInstanceOf(UpstreamUnreachableError);
+    expect((error as Error).cause).toBeInstanceOf(errors.SocketError);
+  });
+
   it('keeps a connection reset in a compressed body as the cause', async () => {
     // Regression: pipeline destroys the decoder with the body's error, so
     // the decoder "fails" too; the cause must still be the socket error.

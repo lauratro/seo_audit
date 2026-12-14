@@ -3,8 +3,11 @@
 // (docs/adr/0002-safe-fetcher.md, rule 9). Messages are generic and never
 // contain the URL or an IP address.
 
-/** Base class of every error the fetcher throws on purpose. */
-export class FetcherError extends Error {}
+/**
+ * Base class of every error the fetcher throws on purpose. Abstract: only
+ * the concrete subclasses below, each with an HTTP mapping, are thrown.
+ */
+export abstract class FetcherError extends Error {}
 
 /** The input cannot be parsed as a URL. */
 export class InvalidUrlError extends FetcherError {
@@ -18,7 +21,7 @@ export class InvalidUrlError extends FetcherError {
 export type BlockedUrlReason =
   'scheme' | 'credentials' | 'port' | 'host' | 'address';
 
-const BLOCKED_URL_MESSAGES: Record<BlockedUrlReason, string> = {
+const BLOCKED_URL_MESSAGES: Readonly<Record<BlockedUrlReason, string>> = {
   scheme: 'Only http and https URLs are allowed.',
   credentials: 'URLs with a username or password are not allowed.',
   port: 'Only the default port of the scheme is allowed.',
@@ -36,7 +39,7 @@ export class DomainNotFoundError extends FetcherError {
 
 /**
  * The target could not be reached: temporary DNS failure, connection
- * refused or reset, TLS error.
+ * refused or reset, TLS error, or a compressed body that cannot be decoded.
  */
 export class UpstreamUnreachableError extends FetcherError {
   constructor(options?: ErrorOptions) {

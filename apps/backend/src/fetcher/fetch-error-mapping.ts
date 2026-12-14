@@ -15,8 +15,14 @@ import {
 
 type ErrorClass = abstract new (...args: never[]) => FetcherError;
 
+type ErrorMapping = readonly [
+  errorClass: ErrorClass,
+  statusCode: number,
+  code: ApiErrorCode,
+];
+
 // docs/adr/0002-safe-fetcher.md, rule 9.
-const MAPPINGS: readonly [ErrorClass, number, ApiErrorCode][] = [
+const MAPPINGS: readonly ErrorMapping[] = [
   [InvalidUrlError, 400, 'INVALID_URL'],
   [BlockedUrlError, 400, 'BLOCKED_URL'],
   [DomainNotFoundError, 422, 'DOMAIN_NOT_FOUND'],
