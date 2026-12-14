@@ -4,3 +4,6 @@ package-lock.json
 
 # Docs are hand-written prose; Prettier only formats code and config files.
 *.md
+
+# Test fixtures are input data: whitespace and markup are kept exactly as written.
+apps/backend/test/fixtures/

@@ -34,32 +34,36 @@ All routes are under the global prefix `/api`.
 
 ## Check contract
 
-Every check implements the same interface (`CheckId` and `CheckStatus` come from `@seo-audit/shared`):
+One check module measures one element and may produce several granular results (decided in task 1.10). The contract lives in `src/engine/check.ts`; `CheckId`, `CheckStatus` and `CheckResult` come from `@seo-audit/shared`:
 
 ```ts
-export interface CheckContext {
-  requestedUrl: URL;
-  finalUrl: URL;          // after redirects
-  httpStatus: number;
-  headers: Record<string, string>;
-  html: string;
-  $: CheerioAPI;          // parsed once by the engine, shared by all checks
-}
-
+// packages/shared/src/checks/check-result.ts
+export type MeasuredValue = string | number | boolean | null;  // JSON primitives only
 export interface CheckResult {
   checkId: CheckId;
   status: CheckStatus;    // pass | warn | fail | info | not_checked | not_applicable
-  measured: Record<string, unknown>;  // exact measured values, e.g. { length: 78 }
+  measured: Record<string, MeasuredValue>;  // exact measured values, e.g. { length: 78 }
   message: string;        // short, factual, English
 }
 
+// apps/backend/src/engine/check.ts
+export interface EngineInput {      // plain page data: no SafeFetcher, no HTTP objects
+  requestedUrl: URL;
+  finalUrl: URL;          // after redirects
+  httpStatus: number;
+  headers: Readonly<Record<string, string>>;
+  html: string;
+}
+export interface CheckContext extends EngineInput {
+  $: CheerioAPI;          // parsed once by the engine, shared by all checks: read only
+}
 export interface Check {
-  id: CheckId;
-  run(ctx: CheckContext): CheckResult | Promise<CheckResult>;
+  readonly ids: readonly CheckId[];   // e.g. title.check.ts → title_presence, title_length, title_pixel_width
+  run(context: CheckContext): CheckResult[] | Promise<CheckResult[]>;  // exactly one result per id
 }
 ```
 
-*Open decision for task 1.10:* one check module (e.g. `title.check.ts`) may produce several granular results (`title_presence`, `title_length`, `title_pixel_width`). The single `id` / single `CheckResult` shape above must be adapted before the first check is written.
+`EngineService.run(input)` parses the HTML once, runs every check registered in `EngineModule`, validates each check's output with Zod (exactly one result per declared id, known status, a message that is not blank after trimming, JSON-primitive `measured`), and returns the results in catalogue order (`CHECK_IDS`). Two checks may not declare the same id (the constructor throws).
 
 Status meanings (defined in `packages/shared/src/checks/check-status.ts`):
 - `pass` — the check passed · `warn` — a potential issue that needs attention, possibly intentional · `fail` — a problem was detected
@@ -69,7 +73,10 @@ Status meanings (defined in `packages/shared/src/checks/check-status.ts`):
 Rules:
 - Checks are **pure** functions of the context: no network, no DB, no clock. The only exception is `broken_links`, which receives an injected `LinkChecker` so tests can replace it.
 - All thresholds live in `engine/thresholds.ts`, each with a comment naming its source (e.g. Google Search Central). No magic numbers in check files.
-- One check throwing must not break the audit: the engine catches it, logs it, and records its results as `not_checked`.
+- One check throwing must not break the audit: the engine catches it, logs it, and records its results as `not_checked`. The same applies to a check that returns invalid results, and to an exception thrown while validating them (validation is inside the same isolation boundary). The log line is a fixed reason — "Check threw an error", "Check returned invalid results" or "Check results could not be validated" — followed by the CheckIds; never raw HTML, extracted page text, the error message or the check's output.
+- `measured` holds numbers and flags (`{ length: 78 }`, `{ count: 2 }`), not page text: titles, descriptions and headings are not copied into results.
+- Text is entity-decoded, whitespace-collapsed (JavaScript `\s`, including `&nbsp;`) and trimmed before it is measured (`engine/text.ts`); whitespace-only text counts as empty. Lengths are Unicode code points.
+- Duplicate elements: the first one is measured (as a browser does for `<title>`), the count goes into `measured`.
 - Each check has tests for every status it can return (`pass`, `warn`, `fail`, `info`, `not_applicable`) using fixtures in `test/fixtures/<checkId>/`, plus edge cases (empty element, whitespace only, multiple elements).
 - A technical observation is not automatically an SEO issue: `noindex`, `nofollow` and a canonical pointing elsewhere can be intentional, so they are `warn` or `info`, never an automatic `fail`.
 - `structured_data_presence`: no JSON-LD → `info`. Syntax errors are `structured_data_syntax`'s job.

@@ -1,0 +1,52 @@
+// Every threshold the checks use, with its source. Checked 14 Dec 2026: the
+// Google pages were read directly; the vendor figures were confirmed through
+// search results, because those sites refuse automated page fetches.
+//
+// Official Google guidance sets NO length or width limits:
+// - Titles: "there's no limit on how long a <title> element can be"; title
+//   links are "truncated ... as needed, typically to fit the device width";
+//   "avoid unnecessarily long or verbose text".
+//   https://developers.google.com/search/docs/appearance/title-link
+// - Meta descriptions: "There's no limit on how long a meta description can
+//   be"; snippets are truncated "typically to fit the device width", and are
+//   "primarily created from the page content itself".
+//   https://developers.google.com/search/docs/appearance/snippet
+// - Headings: "Number and order of headings" is listed under things not to
+//   focus on: "There's also no magical, ideal amount of headings".
+//   https://developers.google.com/search/docs/fundamentals/seo-starter-guide
+//
+// The numbers below are therefore INDUSTRY RECOMMENDATIONS (SEO tool vendors,
+// based on observed truncation), not Google rules. Outside the range a check
+// returns `warn`, never `fail`.
+
+/**
+ * title_length, in Unicode code points.
+ * Screaming Frog, "Page Titles" (Learn SEO): minimum 30 characters, maximum
+ * 60 characters; Google "typically displays between 50 and 60 characters".
+ * https://www.screamingfrog.co.uk/learn-seo/page-title/
+ * The SEO Spider uses the same limits ("Below 30 Characters", "Over 60
+ * Characters" filters).
+ */
+export const TITLE_LENGTH = { min: 30, max: 60 } as const;
+
+/**
+ * title_pixel_width: estimated width (see title-pixel-width.ts).
+ * Screaming Frog, "Page Titles" (Learn SEO): a desktop "pixel cut off point
+ * of around 580 pixels", maximum 580 pixels.
+ * https://www.screamingfrog.co.uk/learn-seo/page-title/
+ * Other vendors use 561–600 px; Google changes the limit without notice.
+ * Font: Arial 20 px, the assumption SEO tools use for desktop titles.
+ */
+export const TITLE_PIXEL_WIDTH = { maxPx: 580, fontSizePx: 20 } as const;
+
+/**
+ * meta_description_length, in Unicode code points.
+ * Minimum 70: Screaming Frog SEO Spider "Below 70 Characters" filter.
+ * https://www.screamingfrog.co.uk/guides/meta-description/
+ * Maximum 160: Rank Math recommends "between 50-160 characters".
+ * https://rankmath.com/kb/ideal-meta-description-length/
+ * (Screaming Frog flags "Over 155 Characters"; 160 is the more lenient end.
+ * The same 50–160 range is often attributed to Moz; its page could not be
+ * checked, so it is not cited here.)
+ */
+export const META_DESCRIPTION_LENGTH = { min: 70, max: 160 } as const;

@@ -1,4 +1,5 @@
 export * from './check-id.js';
+export * from './check-result.js';
 export * from './check-status.js';
 export * from './content.js';
 export * from './headings.js';
