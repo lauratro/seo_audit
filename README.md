@@ -1,0 +1,207 @@
+# SEO Audit Tool
+
+A technical SEO audit for a single web page. You enter a URL; the tool fetches the page safely, runs a set of deterministic checks, and explains the results in plain language, with a public link you can share.
+
+> **Work in progress.** The secure fetching layer and the first SEO checks are built and tested. The audit API, the database, the report pages, performance data, AI recommendations and deployment are still planned. See [Status](#status) and [Roadmap](#roadmap).
+
+## Why this project
+
+Small business owners, marketers and junior developers often need a quick answer to "is this page set up correctly for search engines?" Existing tools either show long lists of technical warnings without context, or give vague advice that is hard to verify.
+
+This tool aims to sit in between:
+
+- **Facts first.** Every result comes from a check that measures something exact (for example "the title is 78 characters long") and can be reproduced.
+- **Explained in business terms.** In a later phase, an AI assistant (Google Gemini) will turn the measured issues into prioritised recommendations. It will only interpret results the checks produced; it never invents findings and never sees the page's HTML.
+- **Honest about uncertainty.** A missing description or several `<h1>` headings are reported as warnings or observations, not as errors, because they can be intentional. Thresholds without an official Google rule are labelled as industry recommendations.
+
+It is also a portfolio project: the code is meant to be small, tested and explainable line by line.
+
+## Status
+
+| Area | Status |
+|---|---|
+| Monorepo, TypeScript, linting, CI (GitHub Actions) | Implemented |
+| API skeleton with validated configuration and `GET /api/health` | Implemented |
+| **SafeFetcher**: secure HTTP client for user-supplied URLs (SSRF protection) | Implemented, tested |
+| **SEO engine** with the first 7 checks | Implemented, tested |
+| Shared types and error codes (`packages/shared`) | Implemented |
+| Frontend | Placeholder page only |
+| Audit API (`POST /api/audits`, `GET /api/audits/:id`) | Planned |
+| Database persistence (PostgreSQL + Prisma) | Planned (local PostgreSQL container is already set up) |
+| Remaining 9 checks (heading order, canonical, robots directives, structured data, image alt text, initial render, broken links) | Planned |
+| Report pages in the frontend | Planned |
+| PageSpeed Insights performance data | Planned |
+| Gemini recommendations | Planned |
+| Deployment on AWS | Planned |
+
+SafeFetcher and the engine are not yet reachable over HTTP: they are used by the test suite today and will be connected by the audit API.
+
+## Implemented features
+
+### SafeFetcher: safe requests to user-supplied URLs
+
+An audit tool fetches pages chosen by anonymous users. Without controls, a user could make the server call internal services or the cloud metadata endpoint (`169.254.169.254`), a vulnerability called Server-Side Request Forgery (SSRF). Every request to a user-supplied URL goes through one component, `SafeFetcher`, which:
+
+- allows only `http`/`https` on their default ports, and rejects URLs with credentials, `localhost` and single-label hosts;
+- checks **every resolved IP address at connection time** against an explicit table of blocked ranges built from the IANA special-purpose registries (private, loopback, link-local, cloud metadata, multicast, …), which prevents DNS rebinding;
+- follows redirects manually (at most 5) and re-checks every hop;
+- applies one deadline to the whole operation (10 s) and limits the body to 5 MB **after** decompression, so compressed "bombs" and slow responses are stopped;
+- accepts only `text/html` for the final page, and returns 4xx/5xx responses as results rather than errors;
+- throws typed errors that the API maps to clear responses (`400`, `422`, `502`, `504`) without exposing internal addresses.
+
+Requests identify themselves with the User-Agent `SEOAuditTool/0.1 (+https://github.com/lauratro/seo_audit)`.
+
+The full design and its reasons are in [ADR 0002](docs/adr/0002-safe-fetcher.md).
+
+### SEO engine and the first checks
+
+The engine parses the HTML once and runs independent checks on it. Each result has a status (`pass`, `warn`, `fail`, `info`, `not_checked` or `not_applicable`), the exact measured values and a short message. If one check fails or returns invalid data, only its own results become `not_checked`; the others still run.
+
+| Check | What it measures | Possible results |
+|---|---|---|
+| `title_presence` | A `<title>` with text exists | pass / fail |
+| `title_length` | Title length, 30–60 characters recommended | pass / warn |
+| `title_pixel_width` | Estimated display width, about 580 px or less (an approximation) | pass / warn |
+| `meta_description_presence` | A meta description with text exists | pass / warn |
+| `meta_description_length` | Description length, 70–160 characters recommended | pass / warn |
+| `h1_presence` | At least one `<h1>` with text | pass / warn |
+| `h1_multiple` | Number of `<h1>` headings with text | pass / info |
+
+Google publishes no length limits for titles or descriptions. The ranges above are industry recommendations; each one's source is documented in [`thresholds.ts`](apps/backend/src/engine/thresholds.ts).
+
+## Architecture
+
+```mermaid
+flowchart LR
+  user([Browser]) --> web["Next.js frontend<br/>apps/frontend"]
+  web -->|"REST /api"| api["NestJS API<br/>apps/backend"]
+  api --> audits["Audits module"]
+  audits --> fetcher["SafeFetcher"]
+  fetcher -->|"checked HTTP(S)"| site[("Audited website")]
+  audits --> engine["SEO engine<br/>7 checks"]
+  audits --> psi["PageSpeed Insights client"]
+  audits --> advisor["Gemini advisor"]
+  audits --> db[("PostgreSQL<br/>via Prisma")]
+  shared["packages/shared<br/>types, check IDs, error codes"] -.-> web
+  shared -.-> api
+
+  classDef planned stroke-dasharray: 5 5
+  class audits,psi,advisor,db planned
+```
+
+Dashed boxes are planned; solid boxes exist today. The frontend currently serves a placeholder page.
+
+How an audit will work once the audit API exists: the API receives a URL → SafeFetcher fetches the page → the engine runs every check → PageSpeed Insights adds performance data → Gemini turns failing checks into recommendations that must reference those checks → the audit is saved and gets a shareable link.
+
+## Technology stack
+
+| Layer | Technology |
+|---|---|
+| Language | TypeScript (strict), Node.js 24 |
+| Backend | NestJS, undici (HTTP client), cheerio (HTML parsing), Zod (validation), ipaddr.js |
+| Frontend | Next.js (App Router), React |
+| Shared | `@seo-audit/shared` package for API types and check catalogue |
+| Database | PostgreSQL (Docker locally); Prisma planned |
+| Testing | Vitest, Supertest |
+| Quality | ESLint (type-aware), Prettier, GitHub Actions |
+| Planned | Tailwind CSS, PageSpeed Insights API, Google Gen AI SDK (Gemini), AWS hosting |
+
+Why a TypeScript monorepo with NestJS and Next.js: see [ADR 0001](docs/adr/0001-monorepo-and-stack.md).
+
+## Repository structure
+
+```
+apps/
+  backend/      NestJS API (@seo-audit/backend)
+    src/fetcher/  SafeFetcher: URL and IP policies, safe DNS lookup, HTTP client, error mapping
+    src/engine/   SEO engine, checks, thresholds
+    src/config/   environment validation
+    src/health/   GET /api/health
+    test/         unit and end-to-end tests, HTML fixtures
+  frontend/     Next.js frontend (@seo-audit/frontend)
+packages/
+  shared/       Types, check IDs and API error codes shared by both apps (@seo-audit/shared)
+docs/
+  adr/                    Architecture Decision Records
+  implementation-plan.md  Task list and roadmap
+.github/workflows/ci.yml  Lint, typecheck and tests on every push
+docker-compose.yml        Local PostgreSQL
+```
+
+## Local development
+
+### Prerequisites
+
+- **Node.js 24** and npm (the version is pinned in [`.nvmrc`](.nvmrc); with nvm, run `nvm use`)
+- **Docker** with Docker Compose, for the local PostgreSQL database
+
+### Setup
+
+```bash
+git clone https://github.com/lauratro/seo_audit.git
+cd seo_audit
+npm install
+cp .env.example .env      # local placeholder values; .env is git-ignored
+docker compose up -d      # PostgreSQL on localhost:5433
+npm run dev               # API on http://localhost:3001/api, frontend on http://localhost:3000
+```
+
+Check that the API is running:
+
+```bash
+curl http://localhost:3001/api/health
+# {"status":"ok"}
+```
+
+### Environment variables
+
+All variables are listed in [`.env.example`](.env.example) with local-development values.
+
+| Variable | Used by | Purpose |
+|---|---|---|
+| `NODE_ENV` | API | `development`, `test` or `production` |
+| `PORT` | API | API port (default `3001`) |
+| `DATABASE_URL` | API | PostgreSQL connection string. Validated at startup; the API does not connect to the database yet. |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | Docker Compose | Credentials of the local database; must match `DATABASE_URL` |
+| `POSTGRES_PORT` | Docker Compose | Host port of the database (default `5433`, to avoid clashing with a local PostgreSQL on `5432`) |
+
+The API reads environment variables only through a Zod-validated config module and fails at startup with a list of the invalid variables (never their values).
+
+## Testing and code quality
+
+Run from the repository root:
+
+| Command | What it does |
+|---|---|
+| `npm test` | All tests (backend and shared package) |
+| `npm test -w apps/backend -- <pattern>` | Backend tests matching a file name or pattern, e.g. `-- url-policy` |
+| `npm run lint` | ESLint and Prettier check |
+| `npm run format` | Format files with Prettier |
+| `npm run typecheck` | TypeScript check of every package |
+| `npm run build -w apps/backend` | Build the API |
+| `npm run build -w apps/frontend` | Production build of the frontend |
+
+Tests never contact external services. SafeFetcher tests run a real HTTP client against a local test server with a fake DNS resolver, so SSRF protections are tested end to end. Each SEO check has an HTML fixture for every result it can return. CI runs lint, typecheck and tests on every push.
+
+## Security and architecture decisions
+
+- **One gate for outbound requests.** Every request to a user-supplied URL goes through SafeFetcher; no other code calls an HTTP client on such a URL. The production policy cannot be relaxed by configuration. → [ADR 0002](docs/adr/0002-safe-fetcher.md)
+- **No internal details in responses.** API errors contain a status, a code and a generic message only, never resolved IP addresses or stack traces. The API error filter and the SEO engine log fixed messages and codes, not page content or upstream error messages.
+- **Facts from the engine, interpretation from AI (planned).** Gemini will receive only the measured findings, never the HTML, and any recommendation that does not refer to an existing finding is discarded.
+- **Validation at every boundary.** Environment variables, check results and (later) external API responses are validated with Zod.
+- **Monorepo with shared contracts.** Types and error codes are defined once and used by both apps. → [ADR 0001](docs/adr/0001-monorepo-and-stack.md)
+
+Known limitations, including an intermittent test failure under investigation, are listed in the [implementation plan](docs/implementation-plan.md#known-issues).
+
+## Roadmap
+
+The stages follow the four sections of the [implementation plan](docs/implementation-plan.md), which has the detailed task list.
+
+| Stage | Scope | Status |
+|---|---|---|
+| 1 — Foundations and safe fetching | Monorepo, CI, configuration, SafeFetcher, SEO engine, first 7 checks, this README | Done (the frontend starts using the shared package with the URL form in stage 3) |
+| 2 — Complete engine and persistence | Remaining 9 checks, robots.txt support, Prisma schema, audit API | Next |
+| 3 — Dashboard, performance, deployment | URL form and report pages, PageSpeed Insights, SEO of the tool itself, AWS deployment (service chosen in a future ADR) | Planned |
+| 4 — AI recommendations | Gemini advisor with validated JSON output, graceful degradation when it fails, "AI suggestion" section in the report | Planned |
+
+**Out of scope for the first version:** multi-page crawling, scheduled monitoring, user accounts, PDF export and translated reports.

@@ -36,7 +36,7 @@ SafeFetcher is split into three tasks (design in ADR 0002, rules summarised in `
 - [x] **1.10 Engine + first checks** — `Check` contract, engine service that parses once with cheerio; checks `title_presence`, `title_length`, `title_pixel_width`, `meta_description_presence`, `meta_description_length`, `h1_presence`, `h1_multiple` with fixtures for each status they return; `thresholds.ts` with sources.
   *Resolved in 1.10:* a check module declares several CheckIds (`ids`) and returns one result per id (`CheckResult[]`); `CheckResult` lives in `packages/shared`; contract in `apps/backend/CLAUDE.md`.
   *Resolved in 1.5:* a check that could not run is `not_checked`, distinct from `fail`. `title_pixel_width` is an approximation (at most `warn`) and the first to defer if time runs short.
-- [ ] **1.11 README v1** — concept, architecture diagram, roadmap, local setup.
+- [x] **1.11 README v1** — concept, architecture diagram, roadmap, local setup.
 
 If week 1 runs long, 1.10 moves to the start of week 2 — don't shorten the SafeFetcher tests.
 
