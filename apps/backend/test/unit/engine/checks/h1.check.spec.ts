@@ -143,6 +143,42 @@ describe('h1Check', () => {
     });
   });
 
+  describe('<h1> inside <template> (never rendered) is ignored', () => {
+    // Same rule as heading_order: template content has no <html> ancestor.
+    it('does not count a template h1 as present', () => {
+      const html = bodyPage('<template><h1>Hidden</h1></template>');
+      const results = run(html);
+      expect(resultFor(results, 'h1_presence').status).toBe('warn');
+      expect(resultFor(results, 'h1_presence').measured).toEqual({
+        count: 0,
+        emptyCount: 0,
+      });
+      expect(resultFor(results, 'h1_multiple').status).toBe('not_applicable');
+    });
+
+    it('does not count a template h1 as a second h1', () => {
+      const html = bodyPage('<h1>One</h1><template><h1>Two</h1></template>');
+      const multiple = resultFor(run(html), 'h1_multiple');
+      expect(multiple.status).toBe('pass');
+      expect(multiple.measured).toEqual({ count: 1, emptyCount: 0 });
+    });
+
+    it('does not count an empty template h1 as empty', () => {
+      const html = bodyPage('<h1>One</h1><template><h1></h1></template>');
+      expect(resultFor(run(html), 'h1_presence').measured).toEqual({
+        count: 1,
+        emptyCount: 0,
+      });
+    });
+
+    it('ignores an h1 nested deeper inside a template', () => {
+      const html = bodyPage(
+        '<h1>One</h1><template><section><div><h1>Two</h1></div></section></template>',
+      );
+      expect(resultFor(run(html), 'h1_multiple').status).toBe('pass');
+    });
+  });
+
   it('never puts heading text into results', () => {
     const secret = 'Unique-Marker-Heading-Text';
     expect(JSON.stringify(run(bodyPage(`<h1>${secret}</h1>`)))).not.toContain(

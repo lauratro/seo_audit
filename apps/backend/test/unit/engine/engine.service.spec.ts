@@ -18,6 +18,7 @@ import {
   MAX_DETAILS,
 } from '../../../src/engine/check.js';
 import { h1Check } from '../../../src/engine/checks/h1.check.js';
+import { headingOrderCheck } from '../../../src/engine/checks/heading-order.check.js';
 import { metaDescriptionCheck } from '../../../src/engine/checks/meta-description.check.js';
 import { titleCheck } from '../../../src/engine/checks/title.check.js';
 import { EngineModule } from '../../../src/engine/module/engine.module.js';
@@ -416,7 +417,7 @@ describe('EngineService — details and structural values', () => {
 });
 
 describe('EngineModule', () => {
-  it('wires the title, meta description and h1 checks', async () => {
+  it('wires the title, meta description, h1 and heading order checks', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [EngineModule],
     }).compile();
@@ -425,6 +426,7 @@ describe('EngineModule', () => {
       titleCheck,
       metaDescriptionCheck,
       h1Check,
+      headingOrderCheck,
     ]);
 
     const results = await moduleRef.get(EngineService).run(inputFor(HTML));
@@ -434,6 +436,7 @@ describe('EngineModule', () => {
       'title_pixel_width',
       'h1_presence',
       'h1_multiple',
+      'heading_order',
       'meta_description_presence',
       'meta_description_length',
     ]);
