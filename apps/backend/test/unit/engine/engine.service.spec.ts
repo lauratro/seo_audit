@@ -12,7 +12,11 @@ import {
   vi,
 } from 'vitest';
 
-import type { Check, CheckContext } from '../../../src/engine/check.js';
+import {
+  type Check,
+  type CheckContext,
+  MAX_DETAILS,
+} from '../../../src/engine/check.js';
 import { h1Check } from '../../../src/engine/checks/h1.check.js';
 import { metaDescriptionCheck } from '../../../src/engine/checks/meta-description.check.js';
 import { titleCheck } from '../../../src/engine/checks/title.check.js';
@@ -298,6 +302,116 @@ describe('EngineService — invalid check results', () => {
     ]);
     const results = await engine.run(inputFor(HTML));
     expect(results.map((r) => r.message)).toEqual(['OK.', 'OK.']);
+  });
+});
+
+describe('EngineService — details and structural values', () => {
+  // `details` lists per-element data (e.g. every skipped heading level).
+  // Strings in `measured` and `details` must be short lowercase identifiers,
+  // so text copied from the page cannot pass validation.
+
+  /** Runs one h1_presence check returning `fields` merged into a pass. */
+  async function runWith(fields: Record<string, unknown>) {
+    const engine = new EngineService([
+      checkReturning(
+        ['h1_presence'],
+        [{ ...passResult('h1_presence'), ...fields }],
+      ),
+      passingCheck(['title_presence']),
+    ]);
+    return engine.run(inputFor(HTML));
+  }
+
+  /** The h1_presence result of a run. */
+  async function h1ResultWith(fields: Record<string, unknown>) {
+    const results = await runWith(fields);
+    return results.find((r) => r.checkId === 'h1_presence');
+  }
+
+  it('limits details to 50 items', () => {
+    expect(MAX_DETAILS).toBe(50);
+  });
+
+  it('accepts flat details with numbers, booleans, null and identifiers', async () => {
+    const details = [
+      { position: 2, fromLevel: 1, toLevel: 3 },
+      { position: 5, reason: 'relative_url', fixed: false, ratio: 0.5 },
+      { element: 'h2', note: null, code: 'missing-alt_2' },
+    ];
+    const result = await h1ResultWith({ details });
+    expect(result?.status).toBe('pass');
+    expect(result?.details).toEqual(details);
+    expect(errorLog).not.toHaveBeenCalled();
+  });
+
+  it('accepts an empty details list', async () => {
+    expect((await h1ResultWith({ details: [] }))?.details).toEqual([]);
+  });
+
+  it('accepts exactly 50 details', async () => {
+    const details = Array.from({ length: 50 }, (_, i) => ({ position: i + 1 }));
+    expect((await h1ResultWith({ details }))?.details).toHaveLength(50);
+  });
+
+  it('leaves out details when a check returns none', async () => {
+    const result = await h1ResultWith({});
+    expect(result).toEqual(passResult('h1_presence'));
+    expect(result && 'details' in result).toBe(false);
+  });
+
+  it('accepts an identifier string in measured', async () => {
+    const result = await h1ResultWith({ measured: { reason: 'multiple' } });
+    expect(result?.status).toBe('pass');
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['51 details', { details: Array.from({ length: 51 }, () => ({ a: 1 })) }],
+    ['details that is not an array', { details: { position: 1 } }],
+    ['a detail that is not an object', { details: [3] }],
+    ['a detail that is null', { details: [null] }],
+    ['a nested object in a detail', { details: [{ a: { b: 1 } }] }],
+    ['an array in a detail', { details: [{ a: [1, 2] }] }],
+    [
+      'free text in a detail',
+      { details: [{ title: 'Trail shoes for women' }] },
+    ],
+    ['uppercase text in a detail', { details: [{ element: 'H2' }] }],
+    ['an empty string in a detail', { details: [{ reason: '' }] }],
+    [
+      'a 41-character string in a detail',
+      { details: [{ reason: 'a'.repeat(41) }] },
+    ],
+    ['a URL in a detail', { details: [{ href: 'https://example.com/a' }] }],
+    ['NaN in a detail', { details: [{ a: NaN }] }],
+    ['Infinity in a detail', { details: [{ a: Infinity }] }],
+    ['free text in measured', { measured: { title: 'Trail shoes for women' } }],
+    ['a URL in measured', { measured: { canonical: 'https://example.com/' } }],
+  ])('records the ids as not_checked for %s', async (_label, fields) => {
+    const results = await runWith(fields);
+
+    expect(results.map((r) => [r.checkId, r.status])).toEqual([
+      ['title_presence', 'pass'],
+      ['h1_presence', 'not_checked'],
+    ]);
+    expect(errorLog.mock.calls).toEqual([
+      ['Check returned invalid results, recorded as not_checked: h1_presence'],
+    ]);
+  });
+
+  it('never logs the rejected text', async () => {
+    await runWith({ details: [{ title: 'Unique-Marker-Detail-Text here' }] });
+    expect(errorLog.mock.calls.flat().join(' ')).not.toContain('Unique-Marker');
+  });
+
+  it('gives not_checked results no details', async () => {
+    const results = await runWith({ details: [{ title: 'Some text' }] });
+    const h1 = results.find((r) => r.checkId === 'h1_presence');
+    expect(h1).toEqual({
+      checkId: 'h1_presence',
+      status: 'not_checked',
+      measured: {},
+      message: 'This check could not run.',
+    });
   });
 });
 

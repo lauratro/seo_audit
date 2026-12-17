@@ -1,4 +1,5 @@
 import type {
+  CheckDetail,
   CheckId,
   CheckResult,
   CheckStatus,
@@ -37,12 +38,23 @@ export interface Check {
   run(context: CheckContext): CheckResult[] | Promise<CheckResult[]>;
 }
 
+/**
+ * At most this many `details` per result: a product limit that keeps stored
+ * results and the report small, not an SEO rule. A check keeps its list
+ * within it and reports the full total in `measured`; a longer list fails
+ * validation and the check's ids become not_checked.
+ */
+export const MAX_DETAILS = 50;
+
 /** Builds one result; keeps the check files short. */
 export function result(
   checkId: CheckId,
   status: CheckStatus,
   measured: Record<string, MeasuredValue>,
   message: string,
+  details?: CheckDetail[],
 ): CheckResult {
-  return { checkId, status, measured, message };
+  return details === undefined
+    ? { checkId, status, measured, message }
+    : { checkId, status, measured, message, details };
 }

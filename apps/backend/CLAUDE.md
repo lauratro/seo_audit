@@ -38,12 +38,14 @@ One check module measures one element and may produce several granular results (
 
 ```ts
 // packages/shared/src/checks/check-result.ts
-export type MeasuredValue = string | number | boolean | null;  // JSON primitives only
+export type MeasuredValue = string | number | boolean | null;  // JSON primitives; strings are identifiers
+export type CheckDetail = Record<string, MeasuredValue>;        // one element, flat
 export interface CheckResult {
   checkId: CheckId;
   status: CheckStatus;    // pass | warn | fail | info | not_checked | not_applicable
-  measured: Record<string, MeasuredValue>;  // exact measured values, e.g. { length: 78 }
+  measured: Record<string, MeasuredValue>;  // summary values and totals, e.g. { length: 78 }
   message: string;        // short, factual, English
+  details?: CheckDetail[];  // optional per-element data, max 50 (MAX_DETAILS)
 }
 
 // apps/backend/src/engine/check.ts
@@ -63,7 +65,7 @@ export interface Check {
 }
 ```
 
-`EngineService.run(input)` parses the HTML once, runs every check registered in `EngineModule`, validates each check's output with Zod (exactly one result per declared id, known status, a message that is not blank after trimming, JSON-primitive `measured`), and returns the results in catalogue order (`CHECK_IDS`). Two checks may not declare the same id (the constructor throws).
+`EngineService.run(input)` parses the HTML once, runs every check registered in `EngineModule`, validates each check's output with Zod (exactly one result per declared id, known status, a message that is not blank after trimming, flat `measured` and `details` with JSON-primitive values, at most `MAX_DETAILS` details), and returns the results in catalogue order (`CHECK_IDS`). Two checks may not declare the same id (the constructor throws).
 
 Status meanings (defined in `packages/shared/src/checks/check-status.ts`):
 - `pass` — the check passed · `warn` — a potential issue that needs attention, possibly intentional · `fail` — a problem was detected
@@ -74,7 +76,8 @@ Rules:
 - Checks are **pure** functions of the context: no network, no DB, no clock. The only exception is `broken_links`, which receives an injected `LinkChecker` so tests can replace it.
 - All thresholds live in `engine/thresholds.ts`, each with a comment naming its source (e.g. Google Search Central). No magic numbers in check files.
 - One check throwing must not break the audit: the engine catches it, logs it, and records its results as `not_checked`. The same applies to a check that returns invalid results, and to an exception thrown while validating them (validation is inside the same isolation boundary). The log line is a fixed reason — "Check threw an error", "Check returned invalid results" or "Check results could not be validated" — followed by the CheckIds; never raw HTML, extracted page text, the error message or the check's output.
-- `measured` holds numbers and flags (`{ length: 78 }`, `{ count: 2 }`), not page text: titles, descriptions and headings are not copied into results.
+- **No text from the analysed page is ever stored** (copyright and privacy). `measured` and `details` hold only structural data and numbers (`{ length: 78 }`, `{ position: 5, fromLevel: 2, toLevel: 4 }`): titles, descriptions, headings and other page text are never copied into results. Strings are allowed only as short lowercase identifiers (`/^[a-z0-9_-]{1,40}$/`, e.g. `"h2"`, `"relative_url"`); the engine's validation rejects anything else, including URLs. This is a safety net, not a guarantee: each check must emit structural data only, and its tests assert that no page text appears in its result.
+- `details` lists individual elements (e.g. every skipped heading level) when the report needs them; totals stay in `measured`. A check keeps `details` to at most `MAX_DETAILS` (50) items; a longer list fails validation and its ids become `not_checked`. Each check documents its detail keys in its header comment.
 - Text is entity-decoded, whitespace-collapsed (JavaScript `\s`, including `&nbsp;`) and trimmed before it is measured (`engine/text.ts`); whitespace-only text counts as empty. Lengths are Unicode code points.
 - Duplicate elements: the first one is measured (as a browser does for `<title>`), the count goes into `measured`.
 - Each check has tests for every status it can return (`pass`, `warn`, `fail`, `info`, `not_applicable`) using fixtures in `test/fixtures/<checkId>/`, plus edge cases (empty element, whitespace only, multiple elements).

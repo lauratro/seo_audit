@@ -8,23 +8,40 @@ import {
 import { load } from 'cheerio';
 import { z } from 'zod';
 
-import type { Check, CheckContext, EngineInput } from '../check.js';
+import {
+  type Check,
+  type CheckContext,
+  type EngineInput,
+  MAX_DETAILS,
+} from '../check.js';
 
 /** Injection token for the list of checks the engine runs. */
 export const ENGINE_CHECKS = Symbol('ENGINE_CHECKS');
+
+// Strings in results are identifiers such as "h2" or "relative_url": no
+// spaces, no capitals, no URLs. A safety net for the rule that no text from
+// the analysed page is stored; each check is still responsible for emitting
+// structural data only.
+const IDENTIFIER = /^[a-z0-9_-]{1,40}$/;
+
+// JSON primitives only; z.number() rejects NaN and Infinity.
+const structuralValue = z.union([
+  z.number(),
+  z.boolean(),
+  z.null(),
+  z.string().regex(IDENTIFIER),
+]);
+const structuralRecord = z.record(z.string(), structuralValue);
 
 // The shape every result must have. A check's output is validated like
 // external data: a bug in one check must not produce a malformed result.
 const checkResultSchema = z.strictObject({
   checkId: z.enum(CHECK_IDS),
   status: z.enum(CHECK_STATUSES),
-  // JSON primitives only; z.number() rejects NaN and Infinity.
-  measured: z.record(
-    z.string(),
-    z.union([z.string(), z.number(), z.boolean(), z.null()]),
-  ),
+  measured: structuralRecord,
   // Trimmed first, so a whitespace-only message is rejected as empty.
   message: z.string().trim().min(1),
+  details: z.array(structuralRecord).max(MAX_DETAILS).optional(),
 });
 const checkResultsSchema = z.array(checkResultSchema);
 
