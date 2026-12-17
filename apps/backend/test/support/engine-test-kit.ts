@@ -14,9 +14,12 @@ export function fixture(checkId: CheckId, status: CheckStatus): string {
   return readFileSync(new URL(`${checkId}/${status}.html`, FIXTURES), 'utf8');
 }
 
-/** An engine input for a 200 page at https://example.com/. */
-export function inputFor(html: string): EngineInput {
-  const url = new URL('https://example.com/');
+/** An engine input for a 200 page at `pageUrl` (default https://example.com/). */
+export function inputFor(
+  html: string,
+  pageUrl = 'https://example.com/',
+): EngineInput {
+  const url = new URL(pageUrl);
   return {
     requestedUrl: url,
     finalUrl: url,
@@ -27,8 +30,8 @@ export function inputFor(html: string): EngineInput {
 }
 
 /** A check context, parsed the same way the engine parses. */
-export function contextFor(html: string): CheckContext {
-  return { ...inputFor(html), $: load(html) };
+export function contextFor(html: string, pageUrl?: string): CheckContext {
+  return { ...inputFor(html, pageUrl), $: load(html) };
 }
 
 /** Wraps a <head> and <body> fragment into a full document. */

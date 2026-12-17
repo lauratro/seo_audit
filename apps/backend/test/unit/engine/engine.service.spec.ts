@@ -17,6 +17,7 @@ import {
   type CheckContext,
   MAX_DETAILS,
 } from '../../../src/engine/check.js';
+import { canonicalCheck } from '../../../src/engine/checks/canonical.check.js';
 import { h1Check } from '../../../src/engine/checks/h1.check.js';
 import { headingOrderCheck } from '../../../src/engine/checks/heading-order.check.js';
 import { metaDescriptionCheck } from '../../../src/engine/checks/meta-description.check.js';
@@ -417,7 +418,7 @@ describe('EngineService — details and structural values', () => {
 });
 
 describe('EngineModule', () => {
-  it('wires the title, meta description, h1 and heading order checks', async () => {
+  it('wires the title, meta description, h1, heading order and canonical checks', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [EngineModule],
     }).compile();
@@ -427,6 +428,7 @@ describe('EngineModule', () => {
       metaDescriptionCheck,
       h1Check,
       headingOrderCheck,
+      canonicalCheck,
     ]);
 
     const results = await moduleRef.get(EngineService).run(inputFor(HTML));
@@ -439,6 +441,8 @@ describe('EngineModule', () => {
       'heading_order',
       'meta_description_presence',
       'meta_description_length',
+      'canonical_presence',
+      'canonical_validity',
     ]);
     expect(results.every((r) => r.status !== 'not_checked')).toBe(true);
     await moduleRef.close();

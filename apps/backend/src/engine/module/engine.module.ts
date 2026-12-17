@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 
 import type { Check } from '../check.js';
+import { canonicalCheck } from '../checks/canonical.check.js';
 import { h1Check } from '../checks/h1.check.js';
 import { headingOrderCheck } from '../checks/heading-order.check.js';
 import { metaDescriptionCheck } from '../checks/meta-description.check.js';
@@ -13,6 +14,7 @@ const CHECKS: readonly Check[] = [
   metaDescriptionCheck,
   h1Check,
   headingOrderCheck,
+  canonicalCheck,
 ];
 
 /**
