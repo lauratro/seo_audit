@@ -29,8 +29,9 @@ export interface RedirectHop {
 export interface FetchResult {
   status: number;
   /**
-   * Lowercase names; repeated headers joined with ", ". Set-Cookie is
-   * excluded. A null-prototype object: only real headers are found.
+   * Lowercase names; repeated headers joined with ", ", except
+   * X-Robots-Tag, whose lines are joined with "\n". Set-Cookie is excluded.
+   * A null-prototype object: only real headers are found.
    */
   headers: Record<string, string>;
   finalUrl: URL;
@@ -283,9 +284,14 @@ function toHeaderRecord(
     // Set-Cookie can't be joined with commas (its Expires contains one),
     // and no check needs another site's cookies.
     if (value !== undefined && name !== 'set-cookie') {
-      // Repeated list headers (X-Robots-Tag, Link, ...) may be joined with
-      // ", " without changing their meaning (RFC 9110 §5.3).
-      record[name] = Array.isArray(value) ? value.join(', ') : value;
+      // Repeated list headers (Link, ...) may be joined with ", " without
+      // changing their meaning (RFC 9110 §5.3). X-Robots-Tag is the
+      // exception: a crawler prefix ("googlebot: noindex") covers the rest
+      // of its own line, so ", " would put the next line's generic rules
+      // under that prefix. Its lines are joined with "\n", which a header
+      // value can never contain (RFC 9110 §5.5).
+      const separator = name === 'x-robots-tag' ? '\n' : ', ';
+      record[name] = Array.isArray(value) ? value.join(separator) : value;
     }
   }
   return record;
