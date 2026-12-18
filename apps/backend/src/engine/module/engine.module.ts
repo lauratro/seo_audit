@@ -7,6 +7,7 @@ import { headingOrderCheck } from '../checks/heading-order.check.js';
 import { imgAltCheck } from '../checks/img-alt.check.js';
 import { metaDescriptionCheck } from '../checks/meta-description.check.js';
 import { robotsDirectivesCheck } from '../checks/robots-directives.check.js';
+import { structuredDataCheck } from '../checks/structured-data.check.js';
 import { titleCheck } from '../checks/title.check.js';
 import { ENGINE_CHECKS, EngineService } from '../service/engine.service.js';
 
@@ -19,6 +20,7 @@ const CHECKS: readonly Check[] = [
   canonicalCheck,
   robotsDirectivesCheck,
   imgAltCheck,
+  structuredDataCheck,
 ];
 
 /**

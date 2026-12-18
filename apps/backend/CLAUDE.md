@@ -82,7 +82,7 @@ Rules:
 - Duplicate elements: the first one is measured (as a browser does for `<title>`), the count goes into `measured`.
 - Each check has tests for every status it can return (`pass`, `warn`, `fail`, `info`, `not_applicable`) using fixtures in `test/fixtures/<checkId>/`, plus edge cases (empty element, whitespace only, multiple elements).
 - A technical observation is not automatically an SEO issue: `noindex`, `nofollow` and a canonical pointing elsewhere can be intentional, so they are `warn` or `info`, never an automatic `fail`.
-- `structured_data_presence`: no JSON-LD → `info`. Syntax errors are `structured_data_syntax`'s job.
+- `structured_data_presence`: no JSON-LD → `info`. Syntax and structure errors are `structured_data_validity`'s job.
 - `initial_render` is a heuristic on the initial HTML response, not proof of what a browser or Google renders: low text alone is `warn`, never an automatic `fail`.
 - `broken_links` reports only confirmed unavailable links (e.g. 404, 410) as broken. Responses that allow no reliable conclusion (403, 429, 5xx, timeouts) are recorded separately as unverified; a 5xx is never described as permanently broken.
 

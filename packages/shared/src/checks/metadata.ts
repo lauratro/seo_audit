@@ -13,8 +13,9 @@ export const METADATA_CHECK_IDS = [
   'robots_directives',
   // At least one JSON-LD block (absence is informational, not an issue).
   'structured_data_presence',
-  // Each JSON-LD block parses as JSON (syntax only, not schema.org rules).
-  'structured_data_syntax',
+  // Each JSON-LD block is valid JSON with a basic JSON-LD structure
+  // (not full JSON-LD validation, not schema.org rules).
+  'structured_data_validity',
 ] as const;
 
 export type MetadataCheckId = (typeof METADATA_CHECK_IDS)[number];
