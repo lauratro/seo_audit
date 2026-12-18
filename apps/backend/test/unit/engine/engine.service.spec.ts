@@ -21,6 +21,7 @@ import { canonicalCheck } from '../../../src/engine/checks/canonical.check.js';
 import { h1Check } from '../../../src/engine/checks/h1.check.js';
 import { headingOrderCheck } from '../../../src/engine/checks/heading-order.check.js';
 import { imgAltCheck } from '../../../src/engine/checks/img-alt.check.js';
+import { initialRenderCheck } from '../../../src/engine/checks/initial-render.check.js';
 import { metaDescriptionCheck } from '../../../src/engine/checks/meta-description.check.js';
 import { robotsDirectivesCheck } from '../../../src/engine/checks/robots-directives.check.js';
 import { structuredDataCheck } from '../../../src/engine/checks/structured-data.check.js';
@@ -435,6 +436,7 @@ describe('EngineModule', () => {
       robotsDirectivesCheck,
       imgAltCheck,
       structuredDataCheck,
+      initialRenderCheck,
     ]);
 
     const results = await moduleRef.get(EngineService).run(inputFor(HTML));
@@ -453,6 +455,7 @@ describe('EngineModule', () => {
       'robots_directives',
       'structured_data_presence',
       'structured_data_validity',
+      'initial_render',
     ]);
     expect(results.every((r) => r.status !== 'not_checked')).toBe(true);
     await moduleRef.close();

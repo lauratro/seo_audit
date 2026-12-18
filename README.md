@@ -23,12 +23,12 @@ It is also a portfolio project: the code is meant to be small, tested and explai
 | Monorepo, TypeScript, linting, CI (GitHub Actions) | Implemented |
 | API skeleton with validated configuration and `GET /api/health` | Implemented |
 | **SafeFetcher**: secure HTTP client for user-supplied URLs (SSRF protection) | Implemented, tested |
-| **SEO engine** with 14 of the 16 checks | Implemented, tested |
+| **SEO engine** with 15 of the 16 checks | Implemented, tested |
 | Shared types and error codes (`packages/shared`) | Implemented |
 | Frontend | Placeholder page only |
 | Audit API (`POST /api/audits`, `GET /api/audits/:id`) | Planned |
 | Database persistence (PostgreSQL + Prisma) | Planned (local PostgreSQL container is already set up) |
-| Remaining 2 checks (initial render, broken links) | Planned |
+| Remaining check (broken links) | Planned |
 | Report pages in the frontend | Planned |
 | PageSpeed Insights performance data | Planned |
 | Gemini recommendations | Planned |
@@ -60,7 +60,7 @@ The engine parses the HTML once and runs independent checks on it. Each result h
 
 No text from the analysed page is stored: results hold only numbers, booleans and short identifiers (for example `relative_url` or `noindex`), never titles, headings, URLs or header values.
 
-14 of the 16 planned checks are implemented:
+15 of the 16 planned checks are implemented:
 
 | Check | What it measures | Possible results |
 |---|---|---|
@@ -78,6 +78,7 @@ No text from the analysed page is stored: results hold only numbers, booleans an
 | `robots_directives` | `index`, `follow`, `all`, `noindex`, `nofollow` and `none` from `robots` and `googlebot` meta tags and `X-Robots-Tag` headers, generic or Googlebot-specific. `noindex`, `nofollow` or contradictory directives → warn, never fail | pass / warn |
 | `structured_data_presence` | At least one JSON-LD script (`<script type="application/ld+json">`) in `<head>` or `<body>`, valid or not. None → info, because structured data is optional | pass / info |
 | `structured_data_validity` | Each JSON-LD script parses as JSON and has a basic JSON-LD structure. Empty script, invalid JSON, a top level that is not an object or array, or a non-object item in an array or `@graph` → fail. Empty object or array, or a top-level item without `@context` or `@type` (SEO heuristics, not JSON-LD errors) → warn | pass / warn / fail / not_applicable |
+| `initial_render` | A heuristic on the initial HTML response, not a rendering or indexability test: the amount of body text (outside `script`, `style`, `noscript`, `template` and `svg`) and its share of the HTML. Under 150 characters **and** under 5 % of the HTML → warn (the page may depend on JavaScript to display its main content); a low ratio alone is fine | pass / warn |
 
 Google publishes no length limits for titles or descriptions. The ranges above are industry recommendations; each one's source is documented in [`thresholds.ts`](apps/backend/src/engine/thresholds.ts). Elements inside `<template>` are never rendered, so every check that reads headings, canonical links, robots meta tags, images or JSON-LD ignores them.
 
@@ -87,6 +88,7 @@ Known limitations of these checks in the first version:
 - **Robots directives:** only generic and Googlebot directives are evaluated; other crawlers (including `googlebot-news`) are ignored, and other rules such as `nosnippet` or `max-snippet` are out of scope. In an `X-Robots-Tag` line, an unknown `name: value` rule is read as a crawler prefix, so the generic directives after it on that line are ignored (the four rules with values that Google documents are recognised). Directives separated only by spaces are ignored. Flagging contradictory directives, and treating `index` and `follow` as allowed, are rules of this tool; Google only documents that the more restrictive directive applies. robots.txt is handled separately (planned).
 - **Image alt text:** only `<img>` elements in the initial HTML are read. Images inside `<noscript>`, images added by JavaScript, CSS background images, inline SVG, `<input type="image">` and `<object>` are not checked. CSS is not evaluated, so hidden images and tracking pixels count. A missing `alt` is reported whatever the `role` or ARIA attributes. The quality and relevance of alt text are not judged (a possible AI-assisted improvement, see the backlog).
 - **Structured data:** JSON-LD only; Microdata, RDFa and JSON-LD added by JavaScript are not detected. Only JSON syntax and basic structure are checked: no remote `@context` is fetched, and schema.org types and properties, Google's required properties, rich result eligibility and consistency with the visible content are not validated. JSON parsing is strict, so comments or HTML comment wrappers count as invalid JSON. An issue found in several items of one script counts once.
+- **Initial render:** a heuristic on the initial HTML only. No JavaScript runs and no CSS is evaluated, so the result says nothing certain about what a browser or Google renders or indexes, and hidden text (menus, modals, `display:none`) counts as text. The thresholds (150 characters, 5 %) are this tool's own heuristic, not a Google rule or ranking factor: 150 characters is about two sentences, more than a loading message or a few navigation links; an app shell's HTML is mostly tags and scripts, so its ratio is near 0. Both must be low for a warning, because server-rendered apps often have a low ratio (large inline scripts and hydration data) with plenty of text. A shell with 150 or more characters of server-rendered navigation passes. Text in `<textarea>`, `<option>`, `<button>` and fallback content counts; text in adjacent inline elements gains a space. Lengths are code points of the decoded HTML, not bytes on the network.
 
 ## Architecture
 
@@ -97,7 +99,7 @@ flowchart LR
   api --> audits["Audits module"]
   audits --> fetcher["SafeFetcher"]
   fetcher -->|"checked HTTP(S)"| site[("Audited website")]
-  audits --> engine["SEO engine<br/>14 of 16 checks"]
+  audits --> engine["SEO engine<br/>15 of 16 checks"]
   audits --> psi["PageSpeed Insights client"]
   audits --> advisor["Gemini advisor"]
   audits --> db[("PostgreSQL<br/>via Prisma")]
@@ -210,7 +212,7 @@ Tests never contact external services. SafeFetcher tests run a real HTTP client 
 - **Validation at every boundary.** Environment variables, check results and (later) external API responses are validated with Zod.
 - **Monorepo with shared contracts.** Types and error codes are defined once and used by both apps. → [ADR 0001](docs/adr/0001-monorepo-and-stack.md)
 
-Known limitations, including an intermittent test failure under investigation, are listed in the [implementation plan](docs/implementation-plan.md#known-issues).
+Known limitations, including intermittent test failures under investigation, are listed in the [implementation plan](docs/implementation-plan.md#known-issues).
 
 ## Roadmap
 
@@ -219,7 +221,7 @@ The stages follow the four sections of the [implementation plan](docs/implementa
 | Stage | Scope | Status |
 |---|---|---|
 | 1 — Foundations and safe fetching | Monorepo, CI, configuration, SafeFetcher, SEO engine, first 7 checks, this README | Done (the frontend starts using the shared package with the URL form in stage 3) |
-| 2 — Complete engine and persistence | Remaining 9 checks (7 done: heading order, canonical, robots directives, image alt text, structured data; initial render and broken links to go), robots.txt support, Prisma schema, audit API | In progress |
+| 2 — Complete engine and persistence | Remaining 9 checks (8 done: heading order, canonical, robots directives, image alt text, structured data, initial render; broken links to go), robots.txt support, Prisma schema, audit API | In progress |
 | 3 — Dashboard, performance, deployment | URL form and report pages, PageSpeed Insights, SEO of the tool itself, AWS deployment (service chosen in a future ADR) | Planned |
 | 4 — AI recommendations | Gemini advisor with validated JSON output, graceful degradation when it fails, "AI suggestion" section in the report | Planned |
 

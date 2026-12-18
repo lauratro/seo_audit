@@ -18,6 +18,9 @@
 // The numbers below are therefore INDUSTRY RECOMMENDATIONS (SEO tool vendors,
 // based on observed truncation), not Google rules. Outside the range a check
 // returns `warn`, never `fail`.
+//
+// Exception: INITIAL_RENDER (at the end) is this tool's own heuristic, not
+// a vendor figure or a Google rule.
 
 /**
  * title_length, in Unicode code points.
@@ -50,3 +53,22 @@ export const TITLE_PIXEL_WIDTH = { maxPx: 580, fontSizePx: 20 } as const;
  * checked, so it is not cited here.)
  */
 export const META_DESCRIPTION_LENGTH = { min: 70, max: 160 } as const;
+
+/**
+ * initial_render: THIS TOOL'S OWN HEURISTIC, not a Google rule, a vendor
+ * figure or a ranking factor. Google publishes no minimum amount of text and
+ * no text-to-HTML ratio. `warn` only when BOTH hold (never `fail`):
+ * - minTextLength 150 code points of body text: about 25 English words, two
+ *   sentences. More than a loading message or a few navigation links; less
+ *   than the main content of almost any real page.
+ * - minTextRatioPercent 5 (text length / HTML length, as a percentage): a
+ *   small hand-written page with a heading and a sentence is well above it;
+ *   the HTML of an app shell is mostly script, link and meta tags, so its
+ *   ratio is near 0.
+ * A low ratio alone never warns: server-rendered apps add large inline
+ * scripts and hydration data to pages with plenty of text.
+ */
+export const INITIAL_RENDER = {
+  minTextLength: 150,
+  minTextRatioPercent: 5,
+} as const;
