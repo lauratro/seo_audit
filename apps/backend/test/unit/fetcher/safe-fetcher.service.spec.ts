@@ -63,7 +63,18 @@ beforeEach(async () => {
         'a=1; Expires=Wed, 21 Oct 2026 07:28:00 GMT',
         'b=2',
       ]);
-      response.setHeader('x-robots-tag', ['noindex', 'nofollow']);
+      // Two lines: the crawler prefix covers only the first one.
+      response.setHeader('x-robots-tag', ['bingbot: noindex', 'nofollow']);
+      response.setHeader('link', [
+        '</a.css>; rel=preload',
+        '</b.js>; rel=preload',
+      ]);
+      response.end('<title>headers</title>');
+      return;
+    }
+    if (request.url === '/headers-single') {
+      response.setHeader('content-type', 'text/html');
+      response.setHeader('x-robots-tag', 'googlebot: noindex, nofollow');
       response.end('<title>headers</title>');
       return;
     }
@@ -90,17 +101,31 @@ afterEach(async () => {
 });
 
 describe('SafeFetcherService — response headers', () => {
-  async function fetchHeaders(): Promise<Record<string, string>> {
+  async function fetchHeaders(
+    path = '/headers',
+  ): Promise<Record<string, string>> {
     const fetcher = createFetcher(
       RELAXED_TEST_POLICY,
       fakeResolver([LOOPBACK_V4]).resolver,
     );
-    return (await fetcher.fetchPage(urlOf('/headers'))).headers;
+    return (await fetcher.fetchPage(urlOf(path))).headers;
   }
 
   it('joins a repeated list header with commas', async () => {
     const headers = await fetchHeaders();
-    expect(headers['x-robots-tag']).toBe('noindex, nofollow');
+    expect(headers.link).toBe('</a.css>; rel=preload, </b.js>; rel=preload');
+  });
+
+  it('joins repeated X-Robots-Tag lines with a line break, keeping each line', async () => {
+    // Joined with ", " the generic "nofollow" would fall under the
+    // "bingbot:" prefix of the line before it.
+    const headers = await fetchHeaders();
+    expect(headers['x-robots-tag']).toBe('bingbot: noindex\nnofollow');
+  });
+
+  it('keeps a single X-Robots-Tag line unchanged, commas included', async () => {
+    const headers = await fetchHeaders('/headers-single');
+    expect(headers['x-robots-tag']).toBe('googlebot: noindex, nofollow');
   });
 
   it('excludes Set-Cookie, which cannot be joined safely', async () => {

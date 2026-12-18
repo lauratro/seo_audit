@@ -21,6 +21,7 @@ import { canonicalCheck } from '../../../src/engine/checks/canonical.check.js';
 import { h1Check } from '../../../src/engine/checks/h1.check.js';
 import { headingOrderCheck } from '../../../src/engine/checks/heading-order.check.js';
 import { metaDescriptionCheck } from '../../../src/engine/checks/meta-description.check.js';
+import { robotsDirectivesCheck } from '../../../src/engine/checks/robots-directives.check.js';
 import { titleCheck } from '../../../src/engine/checks/title.check.js';
 import { EngineModule } from '../../../src/engine/module/engine.module.js';
 import {
@@ -418,7 +419,7 @@ describe('EngineService — details and structural values', () => {
 });
 
 describe('EngineModule', () => {
-  it('wires the title, meta description, h1, heading order and canonical checks', async () => {
+  it('wires the title, meta description, h1, heading order, canonical and robots directives checks', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [EngineModule],
     }).compile();
@@ -429,6 +430,7 @@ describe('EngineModule', () => {
       h1Check,
       headingOrderCheck,
       canonicalCheck,
+      robotsDirectivesCheck,
     ]);
 
     const results = await moduleRef.get(EngineService).run(inputFor(HTML));
@@ -443,6 +445,7 @@ describe('EngineModule', () => {
       'meta_description_length',
       'canonical_presence',
       'canonical_validity',
+      'robots_directives',
     ]);
     expect(results.every((r) => r.status !== 'not_checked')).toBe(true);
     await moduleRef.close();

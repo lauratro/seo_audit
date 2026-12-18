@@ -5,6 +5,7 @@ import { canonicalCheck } from '../checks/canonical.check.js';
 import { h1Check } from '../checks/h1.check.js';
 import { headingOrderCheck } from '../checks/heading-order.check.js';
 import { metaDescriptionCheck } from '../checks/meta-description.check.js';
+import { robotsDirectivesCheck } from '../checks/robots-directives.check.js';
 import { titleCheck } from '../checks/title.check.js';
 import { ENGINE_CHECKS, EngineService } from '../service/engine.service.js';
 
@@ -15,6 +16,7 @@ const CHECKS: readonly Check[] = [
   h1Check,
   headingOrderCheck,
   canonicalCheck,
+  robotsDirectivesCheck,
 ];
 
 /**
