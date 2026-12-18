@@ -107,6 +107,7 @@ Deferred CheckIds (decided in 1.5; add an ID only when its check is built):
 - `internal_links` — no threshold to judge a count against; link structure is out of scope.
 - `nofollow_links` — often intentional, so only `info`; overlaps page-level `nofollow` in `robots_directives`.
 - AI content checks (title relevance, clarity, keyword stuffing) — need a separate AI Content Advisor design; Gemini never creates check results or findings.
+- `img_alt_quality` — possible AI-assisted improvement: whether alt text describes the image and is relevant to it (`img_alt_presence` only checks that an alt attribute exists). Needs the alt text and probably the image itself, which today's rules forbid (no page text is stored; Gemini never sees page content), so its architecture, privacy implications and data requirements will be evaluated separately. Not before phase 4.
 
 ## How to give Claude Code a task
 

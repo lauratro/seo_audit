@@ -20,6 +20,7 @@ import {
 import { canonicalCheck } from '../../../src/engine/checks/canonical.check.js';
 import { h1Check } from '../../../src/engine/checks/h1.check.js';
 import { headingOrderCheck } from '../../../src/engine/checks/heading-order.check.js';
+import { imgAltCheck } from '../../../src/engine/checks/img-alt.check.js';
 import { metaDescriptionCheck } from '../../../src/engine/checks/meta-description.check.js';
 import { robotsDirectivesCheck } from '../../../src/engine/checks/robots-directives.check.js';
 import { titleCheck } from '../../../src/engine/checks/title.check.js';
@@ -419,7 +420,7 @@ describe('EngineService — details and structural values', () => {
 });
 
 describe('EngineModule', () => {
-  it('wires the title, meta description, h1, heading order, canonical and robots directives checks', async () => {
+  it('wires the title, meta description, h1, heading order, canonical, robots directives and image alt checks', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [EngineModule],
     }).compile();
@@ -431,6 +432,7 @@ describe('EngineModule', () => {
       headingOrderCheck,
       canonicalCheck,
       robotsDirectivesCheck,
+      imgAltCheck,
     ]);
 
     const results = await moduleRef.get(EngineService).run(inputFor(HTML));
@@ -441,6 +443,7 @@ describe('EngineModule', () => {
       'h1_presence',
       'h1_multiple',
       'heading_order',
+      'img_alt_presence',
       'meta_description_presence',
       'meta_description_length',
       'canonical_presence',
