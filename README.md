@@ -12,7 +12,7 @@ This tool aims to sit in between:
 
 - **Facts first.** Every result comes from a check that measures something exact (for example "the title is 78 characters long") and can be reproduced.
 - **Explained in business terms.** In a later phase, an AI assistant (Google Gemini) will turn the measured issues into prioritised recommendations. It will only interpret results the checks produced; it never invents findings and never sees the page's HTML.
-- **Honest about uncertainty.** A missing description or several `<h1>` headings are reported as warnings or observations, not as errors, because they can be intentional. Thresholds without an official Google rule are labelled as industry recommendations.
+- **Honest about uncertainty.** A missing description, several `<h1>` headings, a `noindex` directive or a canonical URL pointing to another host are reported as warnings or observations, not as errors, because they can be intentional. Thresholds without an official Google rule are labelled as industry recommendations.
 
 It is also a portfolio project: the code is meant to be small, tested and explainable line by line.
 
@@ -23,12 +23,12 @@ It is also a portfolio project: the code is meant to be small, tested and explai
 | Monorepo, TypeScript, linting, CI (GitHub Actions) | Implemented |
 | API skeleton with validated configuration and `GET /api/health` | Implemented |
 | **SafeFetcher**: secure HTTP client for user-supplied URLs (SSRF protection) | Implemented, tested |
-| **SEO engine** with the first 7 checks | Implemented, tested |
+| **SEO engine** with 11 of the 16 checks | Implemented, tested |
 | Shared types and error codes (`packages/shared`) | Implemented |
 | Frontend | Placeholder page only |
 | Audit API (`POST /api/audits`, `GET /api/audits/:id`) | Planned |
 | Database persistence (PostgreSQL + Prisma) | Planned (local PostgreSQL container is already set up) |
-| Remaining 9 checks (heading order, canonical, robots directives, structured data, image alt text, initial render, broken links) | Planned |
+| Remaining 5 checks (structured data presence and syntax, image alt text, initial render, broken links) | Planned |
 | Report pages in the frontend | Planned |
 | PageSpeed Insights performance data | Planned |
 | Gemini recommendations | Planned |
@@ -47,15 +47,20 @@ An audit tool fetches pages chosen by anonymous users. Without controls, a user 
 - follows redirects manually (at most 5) and re-checks every hop;
 - applies one deadline to the whole operation (10 s) and limits the body to 5 MB **after** decompression, so compressed "bombs" and slow responses are stopped;
 - accepts only `text/html` for the final page, and returns 4xx/5xx responses as results rather than errors;
+- returns the response headers with lowercase names, joining a repeated header with `, `. The exception is `X-Robots-Tag`: its lines are joined with a line break, because a crawler prefix such as `googlebot:` applies only to the rest of its own line, and joining with `, ` would move the next line's generic directives under that prefix;
 - throws typed errors that the API maps to clear responses (`400`, `422`, `502`, `504`) without exposing internal addresses.
 
 Requests identify themselves with the User-Agent `SEOAuditTool/0.1 (+https://github.com/lauratro/seo_audit)`.
 
 The full design and its reasons are in [ADR 0002](docs/adr/0002-safe-fetcher.md).
 
-### SEO engine and the first checks
+### SEO engine and the implemented checks
 
-The engine parses the HTML once and runs independent checks on it. Each result has a status (`pass`, `warn`, `fail`, `info`, `not_checked` or `not_applicable`), the exact measured values and a short message. If one check fails or returns invalid data, only its own results become `not_checked`; the others still run.
+The engine parses the HTML once and runs independent checks on it. Each result has a status (`pass`, `warn`, `fail`, `info`, `not_checked` or `not_applicable`), the exact measured values and a short message. Some results also list individual elements, such as each skipped heading level (at most 50, all of them counted). If one check fails or returns invalid data, only its own results become `not_checked`; the others still run.
+
+No text from the analysed page is stored: results hold only numbers, booleans and short identifiers (for example `relative_url` or `noindex`), never titles, headings, URLs or header values.
+
+11 of the 16 planned checks are implemented:
 
 | Check | What it measures | Possible results |
 |---|---|---|
@@ -66,8 +71,17 @@ The engine parses the HTML once and runs independent checks on it. Each result h
 | `meta_description_length` | Description length, 70–160 characters recommended | pass / warn |
 | `h1_presence` | At least one `<h1>` with text | pass / warn |
 | `h1_multiple` | Number of `<h1>` headings with text | pass / info |
+| `heading_order` | No heading level is skipped in the `<h1>`–`<h6>` sequence (e.g. `h2` → `h4`); going back up is fine. Every skip is counted | pass / warn / not_applicable |
+| `canonical_presence` | A `<link rel="canonical">` exists in `<head>`; canonical links in `<body>` are counted but ignored, as search engines do | pass / warn |
+| `canonical_validity` | Every canonical link in `<head>`. Missing or empty `href`, unparseable URL, protocol other than http(s) or credentials in the URL → fail. Relative URL, fragment, HTTP on an HTTPS page, another host or several canonical links → warn | pass / warn / fail / not_applicable |
+| `robots_directives` | `index`, `follow`, `all`, `noindex`, `nofollow` and `none` from `robots` and `googlebot` meta tags and `X-Robots-Tag` headers, generic or Googlebot-specific. `noindex`, `nofollow` or contradictory directives → warn, never fail | pass / warn |
 
-Google publishes no length limits for titles or descriptions. The ranges above are industry recommendations; each one's source is documented in [`thresholds.ts`](apps/backend/src/engine/thresholds.ts).
+Google publishes no length limits for titles or descriptions. The ranges above are industry recommendations; each one's source is documented in [`thresholds.ts`](apps/backend/src/engine/thresholds.ts). Elements inside `<template>` are never rendered, so the heading, canonical and robots checks ignore them.
+
+Known limitations of these checks in the first version:
+
+- **Canonical URLs:** only the HTML is read; a canonical sent in an HTTP `Link` header is not detected. `<base href>` is not applied when resolving relative URLs. Hosts are compared after removing one leading `www.`, without the Public Suffix List, so a subdomain and an unrelated domain both count as "another host". Whether the canonical target is reachable, redirects or is indexable is not checked.
+- **Robots directives:** only generic and Googlebot directives are evaluated; other crawlers (including `googlebot-news`) are ignored, and other rules such as `nosnippet` or `max-snippet` are out of scope. In an `X-Robots-Tag` line, an unknown `name: value` rule is read as a crawler prefix, so the generic directives after it on that line are ignored (the four rules with values that Google documents are recognised). Directives separated only by spaces are ignored. Flagging contradictory directives, and treating `index` and `follow` as allowed, are rules of this tool; Google only documents that the more restrictive directive applies. robots.txt is handled separately (planned).
 
 ## Architecture
 
@@ -78,7 +92,7 @@ flowchart LR
   api --> audits["Audits module"]
   audits --> fetcher["SafeFetcher"]
   fetcher -->|"checked HTTP(S)"| site[("Audited website")]
-  audits --> engine["SEO engine<br/>7 checks"]
+  audits --> engine["SEO engine<br/>11 of 16 checks"]
   audits --> psi["PageSpeed Insights client"]
   audits --> advisor["Gemini advisor"]
   audits --> db[("PostgreSQL<br/>via Prisma")]
@@ -200,7 +214,7 @@ The stages follow the four sections of the [implementation plan](docs/implementa
 | Stage | Scope | Status |
 |---|---|---|
 | 1 — Foundations and safe fetching | Monorepo, CI, configuration, SafeFetcher, SEO engine, first 7 checks, this README | Done (the frontend starts using the shared package with the URL form in stage 3) |
-| 2 — Complete engine and persistence | Remaining 9 checks, robots.txt support, Prisma schema, audit API | Next |
+| 2 — Complete engine and persistence | Remaining 9 checks (heading order, canonical and robots directives done; 5 to go), robots.txt support, Prisma schema, audit API | In progress |
 | 3 — Dashboard, performance, deployment | URL form and report pages, PageSpeed Insights, SEO of the tool itself, AWS deployment (service chosen in a future ADR) | Planned |
 | 4 — AI recommendations | Gemini advisor with validated JSON output, graceful degradation when it fails, "AI suggestion" section in the report | Planned |
 
