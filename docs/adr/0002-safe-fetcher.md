@@ -1,7 +1,7 @@
 # 0002 — SafeFetcher: outbound requests to user-supplied URLs
 
 - **Status:** accepted
-- **Date:** 2026-11-20
+- **Date:** 2026-11-20 (link checks added in task 2.4, 2026-12-18)
 
 ## Context
 
@@ -23,7 +23,7 @@ Every outbound request to a user-supplied URL goes through one `SafeFetcher` bui
 
    The lookup resolves with `all: true` and rejects the request if *any* address is not allowed. IP literals in the URL never reach `lookup`, so the URL policy checks them with the same IP policy. No proxy agent is used.
 4. **Redirects:** followed manually, at most 5 (6 requests). Each `Location` is resolved against the current URL and passes the full URL policy again. The redirect chain is returned with the result.
-5. **Deadline:** one `AbortSignal.timeout` covers DNS, connect, all hops and the body read. 10 s for the page. Per-call options can only **tighten** limits, never loosen them: a deadline above 10 s or a size limit above 5 MB is rejected as a programming error. robots.txt and link checks use shorter deadlines (about 5 s).
+5. **Deadline:** one `AbortSignal.timeout` covers DNS, connect, all hops and the body read. 10 s for the page. Per-call options can only **tighten** limits, never loosen them: a deadline above 10 s or a size limit above 5 MB is rejected as a programming error. robots.txt uses a shorter deadline (about 5 s); link checks use at most `LINK_DEADLINE_MS` = 5 s per link, one deadline shared by HEAD, the GET fallback and every redirect hop (see rule 11).
 6. **Size:** the body is counted while streaming, *after* decompression (gzip, deflate, br via `zlib`), and the request is aborted when the limit is exceeded. 5 MB for the page, 500 KiB for robots.txt; link checks never read a body. `Content-Length` is used only to reject early, never trusted. An unknown or stacked `Content-Encoding` (e.g. `gzip, br`) is an error.
 7. **Content-Type (final 2xx page response only):** validated from the headers *before* reading the body, and only on the final 2xx response of an HTML page fetch — not on redirect hops, non-2xx responses, robots.txt or link checks. `text/html` is accepted. A missing `Content-Type` and any other type are rejected. `application/xhtml+xml` is rejected in the MVP: Cheerio parses HTML with parse5 and XML with htmlparser2, which applies no HTML parsing rules and whose error correction does not match browsers, and the docs do not cover XHTML. Content-Type validation is a resource and correctness guard, not a security boundary: rules 1–6 always apply.
    - **Exception: 204 No Content and 205 Reset Content.** These are valid responses that carry no page content by definition (RFC 9110 §15.3.5, §15.3.6), not unsupported media types. They are returned as results with their original status, their headers and `body: null`, with or without a Content-Type; the body is never read. SafeFetcher only reports the response; the audit service decides whether HTML-based checks can run.
@@ -40,6 +40,11 @@ Every outbound request to a user-supplied URL goes through one `SafeFetcher` bui
 Callers other than the API (robots.txt, `LinkChecker`) handle the typed errors themselves; e.g. a link that times out is *unverified*, never a 504.
 
 10. **No relaxed policy in production:** `FetcherModule` always wires the strict IP, URL and port policy and the system resolver. No environment variable (including `NODE_ENV`), config option or flag can relax them or switch to another policy, and `src/` exports no relaxed variant. The relaxed policy that local integration tests need (loopback and any port, for a test server on `127.0.0.1`) is defined only in test code under `test/`. A module test proves the production wiring uses the strict policy.
+11. **Link checks (`checkLink`, task 2.4):** `checkLink(url, { deadlineMs })` returns only the final status; `broken_links` classifies it. It uses the same URL policy, safe lookup, manual redirect loop (rule 4) and error mapping as the page fetch, with `Accept: */*`, no Content-Type rule and no body read: every body is discarded.
+    - **HEAD first.** HEAD 405 → GET from the original URL. HEAD 404 or 410 → GET as well, because some servers answer HEAD wrongly: a link is reported broken only when the GET confirms 404 or 410. When the GET answers differently, its status is the result. A GET failure or timeout is an error, which the `LinkChecker` reports as *unverified*.
+    - **Limits (engine, `BROKEN_LINKS` in `engine/thresholds.ts`):** at most 50 unique links (internal first), concurrency 5, each link at most 5 s and never more than the budget left; a total network budget of 15 s for all link checks, after which no request is started (remaining links are *unverified*, `time_budget`). The page fetch (10 s) and robots.txt (~5 s) come on top, so a synchronous audit stays bounded at about 30 s plus PageSpeed and Gemini (phases 2–3).
+    - **Never requested:** URLs with credentials are not passed to `checkLink`; `broken_links` reports them as *unverified* (`credentials_in_url`). The URL policy would block them anyway.
+    - **Privacy:** results identify a link by its position among the page's anchors, never by URL, host, path or query; error messages (which may contain the URL) are never read, stored or logged.
 
 ## Alternatives considered
 
@@ -63,5 +68,5 @@ Callers other than the API (robots.txt, `LinkChecker`) handle the typed errors t
 - Harder: some legitimate pages cannot be audited — sites on non-default ports, servers with a missing or wrong `Content-Type`, XHTML served as `application/xhtml+xml`, pages over 5 MB or slower than 10 s, and sites with invalid TLS certificates.
 - More code than a plain client: manual redirect loop and streaming decompression with a byte counter.
 - IP filtering alone cannot protect resources reachable through public IP addresses, including our own infrastructure (e.g. public endpoints of our services or VPC IPv6 addresses, which are globally unique). Network-level egress restrictions, IMDSv2 and related AWS protections are deferred to ADR 0003.
-- To revisit: the total time budget of a synchronous audit (page + robots.txt + up to 50 links) in task 2.4; XHTML support with fixtures.
+- Resolved in task 2.4: the total time budget of the link checks (rule 11). To revisit: XHTML support with fixtures.
 - The explicit range table must be kept up to date with the IANA registries; new special-use ranges are added as new table entries with tests, and the snapshot date is updated.

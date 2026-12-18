@@ -31,6 +31,10 @@ import {
   ENGINE_CHECKS,
   EngineService,
 } from '../../../src/engine/service/engine.service.js';
+import {
+  FETCH_POLICY,
+  STRICT_FETCH_POLICY,
+} from '../../../src/fetcher/fetch-policy.js';
 import { inputFor, page } from '../../support/engine-test-kit.js';
 
 // The engine parses once, runs every check, keeps results in catalogue
@@ -422,12 +426,15 @@ describe('EngineService — details and structural values', () => {
 });
 
 describe('EngineModule', () => {
-  it('wires every implemented check', async () => {
+  // No network: the HTML below has no links, and the wiring test only uses
+  // links that the strict URL policy blocks before any DNS lookup.
+  it('wires every check of the catalogue', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [EngineModule],
     }).compile();
 
-    expect(moduleRef.get(ENGINE_CHECKS)).toEqual([
+    const checks = moduleRef.get<readonly Check[]>(ENGINE_CHECKS);
+    expect(checks.slice(0, -1)).toEqual([
       titleCheck,
       metaDescriptionCheck,
       h1Check,
@@ -438,26 +445,36 @@ describe('EngineModule', () => {
       structuredDataCheck,
       initialRenderCheck,
     ]);
+    // broken_links is built by a factory around SafeFetcher.
+    expect(checks.at(-1)?.ids).toEqual(['broken_links']);
 
     const results = await moduleRef.get(EngineService).run(inputFor(HTML));
-    expect(results.map((r) => r.checkId)).toEqual([
-      'title_presence',
-      'title_length',
-      'title_pixel_width',
-      'h1_presence',
-      'h1_multiple',
-      'heading_order',
-      'img_alt_presence',
-      'meta_description_presence',
-      'meta_description_length',
-      'canonical_presence',
-      'canonical_validity',
-      'robots_directives',
-      'structured_data_presence',
-      'structured_data_validity',
-      'initial_render',
-    ]);
+    expect(results.map((r) => r.checkId)).toEqual(CHECK_IDS);
     expect(results.every((r) => r.status !== 'not_checked')).toBe(true);
+    await moduleRef.close();
+  });
+
+  it('checks links through the strict SafeFetcher policy', async () => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [EngineModule],
+    }).compile();
+    expect(moduleRef.get(FETCH_POLICY, { strict: false })).toBe(
+      STRICT_FETCH_POLICY,
+    );
+
+    const html = page(
+      '<title>Page</title>',
+      '<a href="http://127.0.0.1/admin">a</a><a href="http://169.254.169.254/latest/meta-data/">b</a><a href="http://localhost/">c</a>',
+    );
+    const results = await moduleRef.get(EngineService).run(inputFor(html));
+    const brokenLinks = results.find((r) => r.checkId === 'broken_links');
+
+    expect(brokenLinks?.status).toBe('not_checked');
+    expect(brokenLinks?.details?.map((d) => d.reason)).toEqual([
+      'blocked_by_policy',
+      'blocked_by_policy',
+      'blocked_by_policy',
+    ]);
     await moduleRef.close();
   });
 });

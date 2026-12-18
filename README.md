@@ -2,7 +2,7 @@
 
 A technical SEO audit for a single web page. You enter a URL; the tool fetches the page safely, runs a set of deterministic checks, and explains the results in plain language, with a public link you can share.
 
-> **Work in progress.** The secure fetching layer and the first SEO checks are built and tested. The audit API, the database, the report pages, performance data, AI recommendations and deployment are still planned. See [Status](#status) and [Roadmap](#roadmap).
+> **Work in progress.** The secure fetching layer and all 16 SEO checks are built and tested. The audit API, the database, the report pages, performance data, AI recommendations and deployment are still planned. See [Status](#status) and [Roadmap](#roadmap).
 
 ## Why this project
 
@@ -23,12 +23,11 @@ It is also a portfolio project: the code is meant to be small, tested and explai
 | Monorepo, TypeScript, linting, CI (GitHub Actions) | Implemented |
 | API skeleton with validated configuration and `GET /api/health` | Implemented |
 | **SafeFetcher**: secure HTTP client for user-supplied URLs (SSRF protection) | Implemented, tested |
-| **SEO engine** with 15 of the 16 checks | Implemented, tested |
+| **SEO engine** with all 16 checks | Implemented, tested |
 | Shared types and error codes (`packages/shared`) | Implemented |
 | Frontend | Placeholder page only |
 | Audit API (`POST /api/audits`, `GET /api/audits/:id`) | Planned |
 | Database persistence (PostgreSQL + Prisma) | Planned (local PostgreSQL container is already set up) |
-| Remaining check (broken links) | Planned |
 | Report pages in the frontend | Planned |
 | PageSpeed Insights performance data | Planned |
 | Gemini recommendations | Planned |
@@ -48,6 +47,7 @@ An audit tool fetches pages chosen by anonymous users. Without controls, a user 
 - applies one deadline to the whole operation (10 s) and limits the body to 5 MB **after** decompression, so compressed "bombs" and slow responses are stopped;
 - accepts only `text/html` for the final page, and returns 4xx/5xx responses as results rather than errors;
 - returns the response headers with lowercase names, joining a repeated header with `, `. The exception is `X-Robots-Tag`: its lines are joined with a line break, because a crawler prefix such as `googlebot:` applies only to the rest of its own line, and joining with `, ` would move the next line's generic directives under that prefix;
+- checks links for `broken_links` with `checkLink`: HEAD first, GET when needed, at most 5 s per link for HEAD, GET and every redirect together, and no response body is ever read (see [Broken links](#broken-links));
 - throws typed errors that the API maps to clear responses (`400`, `422`, `502`, `504`) without exposing internal addresses.
 
 Requests identify themselves with the User-Agent `SEOAuditTool/0.1 (+https://github.com/lauratro/seo_audit)`.
@@ -56,11 +56,11 @@ The full design and its reasons are in [ADR 0002](docs/adr/0002-safe-fetcher.md)
 
 ### SEO engine and the implemented checks
 
-The engine parses the HTML once and runs independent checks on it. Each result has a status (`pass`, `warn`, `fail`, `info`, `not_checked` or `not_applicable`), the exact measured values and a short message. Some results also list individual elements, such as each skipped heading level (at most 50, all of them counted). If one check fails or returns invalid data, only its own results become `not_checked`; the others still run.
+The engine parses the HTML once and runs independent checks on it. Each result has a status (`pass`, `warn`, `fail`, `info`, `not_checked` or `not_applicable`), the exact measured values and a short message. Some results also list individual elements, such as each skipped heading level (at most 50, all of them counted). If one check fails or returns invalid data, only its own results become `not_checked`; the others still run. Every check is a pure function of the page, except `broken_links`, which sends requests through SafeFetcher via an injected `LinkChecker` (a fake in tests).
 
 No text from the analysed page is stored: results hold only numbers, booleans and short identifiers (for example `relative_url` or `noindex`), never titles, headings, URLs or header values.
 
-15 of the 16 planned checks are implemented:
+All 16 planned checks are implemented:
 
 | Check | What it measures | Possible results |
 |---|---|---|
@@ -79,6 +79,7 @@ No text from the analysed page is stored: results hold only numbers, booleans an
 | `structured_data_presence` | At least one JSON-LD script (`<script type="application/ld+json">`) in `<head>` or `<body>`, valid or not. None → info, because structured data is optional | pass / info |
 | `structured_data_validity` | Each JSON-LD script parses as JSON and has a basic JSON-LD structure. Empty script, invalid JSON, a top level that is not an object or array, or a non-object item in an array or `@graph` → fail. Empty object or array, or a top-level item without `@context` or `@type` (SEO heuristics, not JSON-LD errors) → warn | pass / warn / fail / not_applicable |
 | `initial_render` | A heuristic on the initial HTML response, not a rendering or indexability test: the amount of body text (outside `script`, `style`, `noscript`, `template` and `svg`) and its share of the HTML. Under 150 characters **and** under 5 % of the HTML → warn (the page may depend on JavaScript to display its main content); a low ratio alone is fine | pass / warn |
+| `broken_links` | Whether the page's `http`/`https` links are available (up to 50, internal links first; see [Broken links](#broken-links)). Any link confirmed unavailable (404 or 410, confirmed with GET) → fail. Some links could not be verified (403, 429, 5xx, timeout, DNS or network error, blocked by the security policy, credentials in the URL, time budget used up) and none is broken → warn. No link could be verified → not_checked. No links to check → not_applicable | pass / warn / fail / not_checked / not_applicable |
 
 Google publishes no length limits for titles or descriptions. The ranges above are industry recommendations; each one's source is documented in [`thresholds.ts`](apps/backend/src/engine/thresholds.ts). Elements inside `<template>` are never rendered, so every check that reads headings, canonical links, robots meta tags, images or JSON-LD ignores them.
 
@@ -89,6 +90,18 @@ Known limitations of these checks in the first version:
 - **Image alt text:** only `<img>` elements in the initial HTML are read. Images inside `<noscript>`, images added by JavaScript, CSS background images, inline SVG, `<input type="image">` and `<object>` are not checked. CSS is not evaluated, so hidden images and tracking pixels count. A missing `alt` is reported whatever the `role` or ARIA attributes. The quality and relevance of alt text are not judged (a possible AI-assisted improvement, see the backlog).
 - **Structured data:** JSON-LD only; Microdata, RDFa and JSON-LD added by JavaScript are not detected. Only JSON syntax and basic structure are checked: no remote `@context` is fetched, and schema.org types and properties, Google's required properties, rich result eligibility and consistency with the visible content are not validated. JSON parsing is strict, so comments or HTML comment wrappers count as invalid JSON. An issue found in several items of one script counts once.
 - **Initial render:** a heuristic on the initial HTML only. No JavaScript runs and no CSS is evaluated, so the result says nothing certain about what a browser or Google renders or indexes, and hidden text (menus, modals, `display:none`) counts as text. The thresholds (150 characters, 5 %) are this tool's own heuristic, not a Google rule or ranking factor: 150 characters is about two sentences, more than a loading message or a few navigation links; an app shell's HTML is mostly tags and scripts, so its ratio is near 0. Both must be low for a warning, because server-rendered apps often have a low ratio (large inline scripts and hydration data) with plenty of text. A shell with 150 or more characters of server-rendered navigation passes. Text in `<textarea>`, `<option>`, `<button>` and fallback content counts; text in adjacent inline elements gains a space. Lengths are code points of the decoded HTML, not bytes on the network.
+- **Broken links:** only `<a href>` links in the initial HTML are checked; links added by JavaScript, `<area>`, `<link>`, images and scripts are not. Pages with more than 50 unique links get a sample (internal links first), and the message says how many were not checked. Some sites block automated requests (403, 429) or answer slowly; those links are reported as unverified, so a site with strong bot protection may get `warn` or `not_checked` although its links work. A 5xx is never called permanently broken. Links to sites on non-default ports, to private addresses or with credentials are never requested, because the security policy forbids it. Subdomains count as external links. Results show positions, not URLs (see below).
+
+### Broken links
+
+`broken_links` is the only check that makes network requests, so it has its own limits:
+
+- **Selection:** links are taken from every `<a href>` outside `<template>`, resolved against `<base href>` or the final page URL. Fragment-only, `mailto:`, `tel:`, `javascript:`, unparseable and self links are skipped; fragments are removed and duplicates merged; the query is kept, because `?page=2` is another page. **Internal links** (same host, ignoring one leading `www.`) are selected first, then external links, each in document order, up to **50 unique links**. Beyond that the check is a sample: `allLinksSelected` is `false` and the message says how many links were not checked.
+- **Requests:** at most **5 at a time**, all through SafeFetcher with the same SSRF protections as the page fetch (URL policy, IP check at connection time, re-checked redirects). Each link gets **at most 5 s**, shared by HEAD, GET and every redirect. All link checks share a **total budget of 15 s**; once less than 1 s is left, no new request starts and the remaining links are unverified (`time_budget`). This keeps a synchronous audit bounded.
+- **HEAD, then GET:** a HEAD request first, because no body is needed. If HEAD answers 405 (method not allowed), a GET follows. If HEAD answers 404 or 410, a GET is sent to **confirm** it, because some servers answer HEAD wrongly; if the GET finds the page, the link is available. Bodies are never downloaded.
+- **Broken vs. unverified:** a link is **broken** only when a GET confirms 404 (Not Found) or 410 (Gone). Every response that allows no reliable conclusion is **unverified**, with a reason code: `http_status` (403, 429, 5xx, ...), `timeout`, `dns_failure`, `network_error`, `too_many_redirects`, `blocked_by_policy`, `credentials_in_url` (never requested) or `time_budget`. Unverified links never count as broken: a temporary error or bot protection is not a dead link.
+- **Diagnostics by position:** each broken or unverified link is listed as `{ position, internal, outcome, status, reason }`, where `position` is the 1-based index of its first `<a href>` among the page's anchors, in document order, counted before deduplication and prioritisation (skipped anchors such as `mailto:` count too). `measured` holds the counts: unique, internal, external, selected, available, broken and unverified links.
+- **Privacy:** reports are public, shareable links, and URLs can carry tokens, session IDs or personal data, so no URL, host, path, query parameter or anchor text is stored, and upstream error messages (which may contain the URL) are never read, stored or logged. The trade-off: the report says *which position* is broken, not which URL; finding it means looking at the page. More informative diagnostics, with a privacy model for public and private reports, are in the backlog.
 
 ## Architecture
 
@@ -99,7 +112,9 @@ flowchart LR
   api --> audits["Audits module"]
   audits --> fetcher["SafeFetcher"]
   fetcher -->|"checked HTTP(S)"| site[("Audited website")]
-  audits --> engine["SEO engine<br/>15 of 16 checks"]
+  audits --> engine["SEO engine<br/>16 checks"]
+  engine -->|"broken_links"| linkchecker["LinkChecker"]
+  linkchecker -->|"checkLink: HEAD / GET"| fetcher
   audits --> psi["PageSpeed Insights client"]
   audits --> advisor["Gemini advisor"]
   audits --> db[("PostgreSQL<br/>via Prisma")]
@@ -110,7 +125,7 @@ flowchart LR
   class audits,psi,advisor,db planned
 ```
 
-Dashed boxes are planned; solid boxes exist today. The frontend currently serves a placeholder page.
+Dashed boxes are planned; solid boxes exist today. The frontend currently serves a placeholder page. The engine's only outbound dependency is `broken_links`: `EngineModule` imports `FetcherModule` and wraps `SafeFetcher` in a `LinkChecker`, so link checks get the same SSRF protections as the page fetch and tests can replace them with a fake.
 
 How an audit will work once the audit API exists: the API receives a URL → SafeFetcher fetches the page → the engine runs every check → PageSpeed Insights adds performance data → Gemini turns failing checks into recommendations that must reference those checks → the audit is saved and gets a shareable link.
 
@@ -221,7 +236,7 @@ The stages follow the four sections of the [implementation plan](docs/implementa
 | Stage | Scope | Status |
 |---|---|---|
 | 1 — Foundations and safe fetching | Monorepo, CI, configuration, SafeFetcher, SEO engine, first 7 checks, this README | Done (the frontend starts using the shared package with the URL form in stage 3) |
-| 2 — Complete engine and persistence | Remaining 9 checks (8 done: heading order, canonical, robots directives, image alt text, structured data, initial render; broken links to go), robots.txt support, Prisma schema, audit API | In progress |
+| 2 — Complete engine and persistence | Remaining 9 checks (all done: heading order, canonical, robots directives, image alt text, structured data, initial render, broken links), robots.txt support, Prisma schema, audit API | In progress |
 | 3 — Dashboard, performance, deployment | URL form and report pages, PageSpeed Insights, SEO of the tool itself, AWS deployment (service chosen in a future ADR) | Planned |
 | 4 — AI recommendations | Gemini advisor with validated JSON output, graceful degradation when it fails, "AI suggestion" section in the report | Planned |
 

@@ -19,8 +19,9 @@
 // based on observed truncation), not Google rules. Outside the range a check
 // returns `warn`, never `fail`.
 //
-// Exception: INITIAL_RENDER (at the end) is this tool's own heuristic, not
-// a vendor figure or a Google rule.
+// Exceptions: INITIAL_RENDER is this tool's own heuristic, not a vendor
+// figure or a Google rule; BROKEN_LINKS holds execution limits, not SEO
+// thresholds.
 
 /**
  * title_length, in Unicode code points.
@@ -71,4 +72,20 @@ export const META_DESCRIPTION_LENGTH = { min: 70, max: 160 } as const;
 export const INITIAL_RENDER = {
   minTextLength: 150,
   minTextRatioPercent: 5,
+} as const;
+
+/**
+ * broken_links: execution limits, not SEO thresholds (implementation plan,
+ * task 2.4; docs/adr/0002-safe-fetcher.md). At most maxLinks unique links,
+ * internal first; concurrency requests at a time; each link check has at
+ * most LINK_DEADLINE_MS (5 s, SafeFetcher) and never more than the budget
+ * left. No request starts once less than minRequestMs of the totalBudgetMs
+ * remains: those links are unverified (`time_budget`). Bounds the check at
+ * about 15 s in a synchronous audit.
+ */
+export const BROKEN_LINKS = {
+  maxLinks: 50,
+  concurrency: 5,
+  totalBudgetMs: 15_000,
+  minRequestMs: 1_000,
 } as const;

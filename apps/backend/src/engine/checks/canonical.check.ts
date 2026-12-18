@@ -1,6 +1,7 @@
 import type { CheckDetail } from '@seo-audit/shared';
 
 import { type Check, MAX_DETAILS, result } from '../check.js';
+import { siteHost } from '../site-host.js';
 
 const CANONICAL = 'link[rel~="canonical" i]';
 
@@ -195,12 +196,6 @@ function inspect(
   }
   if (siteHost(url) !== siteHost(page)) issues.push('different_host');
   return { issues, url };
-}
-
-/** The host without one leading "www." and a trailing dot; the port is kept. */
-function siteHost(url: URL): string {
-  const name = url.hostname.replace(/^www\./, '').replace(/\.$/, '');
-  return url.port === '' ? name : `${name}:${url.port}`;
 }
 
 function withoutFragment(url: URL): string {

@@ -57,6 +57,43 @@ export interface FetchPageOptions {
 /** ADR 0002, rule 6: default and maximum decoded body size (5 MiB). */
 export const MAX_BODY_BYTES = 5 * 1024 * 1024;
 
+/** ADR 0002, rule 5: default and maximum deadline of one link check. */
+export const LINK_DEADLINE_MS = 5_000;
+
+export interface CheckLinkOptions {
+  /** Shorter deadline in ms; can only tighten LINK_DEADLINE_MS. */
+  deadlineMs?: number;
+}
+
+/** The outcome of a link check: the final status, after redirects. */
+export interface LinkCheckResult {
+  status: number;
+}
+
+/**
+ * HEAD statuses that are checked again with GET: 405 (HEAD not allowed),
+ * and 404/410, because some servers answer HEAD wrongly. Only a GET can
+ * confirm that a link is broken.
+ */
+const GET_AFTER_HEAD: ReadonlySet<number> = new Set([404, 405, 410]);
+
+/** One request of the redirect loop: what to send. */
+interface RequestKind {
+  method: 'GET' | 'HEAD';
+  accept: string;
+}
+
+const PAGE_REQUEST: RequestKind = { method: 'GET', accept: 'text/html' };
+const LINK_HEAD: RequestKind = { method: 'HEAD', accept: '*/*' };
+const LINK_GET: RequestKind = { method: 'GET', accept: '*/*' };
+
+/** The final response of the redirect loop; its body is still unread. */
+interface FinalResponse {
+  response: Dispatcher.ResponseData;
+  url: URL;
+  redirects: RedirectHop[];
+}
+
 const REDIRECT_STATUSES: ReadonlySet<number> = new Set([
   301, 302, 303, 307, 308,
 ]);
@@ -152,12 +189,50 @@ export class SafeFetcherService implements OnModuleDestroy {
       MAX_DEADLINE_MS,
     );
     const maxBytes = checkLimit('maxBytes', options.maxBytes, MAX_BODY_BYTES);
-    // One signal for the whole operation: DNS, connect, every redirect hop,
-    // headers and body. Per-request timeouts would add up across redirects.
-    const signal = AbortSignal.timeout(deadlineMs);
+    return this.withDeadline(deadlineMs, (signal) =>
+      this.fetchWithin(input, signal, maxBytes),
+    );
+  }
 
+  /**
+   * Checks a link without reading any body: HEAD, then GET from the start
+   * when HEAD answers 405, 404 or 410 (GET_AFTER_HEAD). HEAD, GET and every
+   * redirect hop share one deadline (ADR 0002, rules 5–6). Returns the
+   * status of the last request; the caller classifies it.
+   */
+  async checkLink(
+    input: string,
+    options: CheckLinkOptions = {},
+  ): Promise<LinkCheckResult> {
+    const deadlineMs = checkLimit(
+      'deadlineMs',
+      options.deadlineMs,
+      LINK_DEADLINE_MS,
+    );
+    return this.withDeadline(deadlineMs, async (signal) => {
+      const head = await this.follow(input, LINK_HEAD, signal);
+      discardBody(head.response.body);
+      if (!GET_AFTER_HEAD.has(head.response.statusCode)) {
+        return { status: head.response.statusCode };
+      }
+      const get = await this.follow(input, LINK_GET, signal);
+      // Never downloaded: the status is all a link check needs.
+      discardBody(get.response.body);
+      return { status: get.response.statusCode };
+    });
+  }
+
+  /**
+   * One signal for the whole operation: DNS, connect, every request and
+   * redirect hop, headers and body. Per-request timeouts would add up.
+   */
+  private async withDeadline<T>(
+    deadlineMs: number,
+    operation: (signal: AbortSignal) => Promise<T>,
+  ): Promise<T> {
+    const signal = AbortSignal.timeout(deadlineMs);
     try {
-      return await this.fetchWithin(input, signal, maxBytes);
+      return await operation(signal);
     } catch (error) {
       if (signal.aborted && !(error instanceof FetcherError)) {
         throw new FetchTimeoutError({ cause: error });
@@ -171,13 +246,48 @@ export class SafeFetcherService implements OnModuleDestroy {
     signal: AbortSignal,
     maxBytes: number,
   ): Promise<FetchResult> {
+    const { response, url, redirects } = await this.follow(
+      input,
+      PAGE_REQUEST,
+      signal,
+    );
+
+    // Non-2xx responses (incl. 3xx without Location) are results; their
+    // body is not read, whatever its Content-Type (ADR 0002, rule 8).
+    // 204 and 205 have no page content: results with body null (rule 7).
+    const isSuccess = response.statusCode >= 200 && response.statusCode < 300;
+    let body: string | null = null;
+    if (isSuccess && !NO_CONTENT_STATUSES.has(response.statusCode)) {
+      body = await readHtmlBody(response, maxBytes);
+    } else {
+      discardBody(response.body);
+    }
+
+    return {
+      status: response.statusCode,
+      headers: toHeaderRecord(response.headers),
+      finalUrl: url,
+      redirects,
+      body,
+    };
+  }
+
+  /**
+   * Sends `kind` to the URL and follows redirects until a final response,
+   * whose body is left unread for the caller. Redirects are followed here,
+   * not by undici, so every target passes the URL policy and a new host
+   * goes through the safe lookup again (ADR 0002, rule 4).
+   */
+  private async follow(
+    input: string,
+    kind: RequestKind,
+    signal: AbortSignal,
+  ): Promise<FinalResponse> {
     let url = this.policy.checkUrl(input);
     const redirects: RedirectHop[] = [];
 
-    // Redirects are followed here, not by undici, so every target passes
-    // the URL policy and a new host goes through the safe lookup again.
     for (;;) {
-      const response = await this.send(url, signal);
+      const response = await this.send(url, kind, signal);
       const location = response.headers.location;
 
       if (
@@ -194,37 +304,20 @@ export class SafeFetcherService implements OnModuleDestroy {
         url = this.policy.checkUrl(location, url);
         continue;
       }
-
-      // Non-2xx responses (incl. 3xx without Location) are results; their
-      // body is not read, whatever its Content-Type (ADR 0002, rule 8).
-      // 204 and 205 have no page content: results with body null (rule 7).
-      const isSuccess = response.statusCode >= 200 && response.statusCode < 300;
-      let body: string | null = null;
-      if (isSuccess && !NO_CONTENT_STATUSES.has(response.statusCode)) {
-        body = await readHtmlBody(response, maxBytes);
-      } else {
-        discardBody(response.body);
-      }
-
-      return {
-        status: response.statusCode,
-        headers: toHeaderRecord(response.headers),
-        finalUrl: url,
-        redirects,
-        body,
-      };
+      return { response, url, redirects };
     }
   }
 
-  /** One GET request through the safe Agent; never follows redirects. */
+  /** One request through the safe Agent; never follows redirects. */
   private send(
     url: URL,
+    kind: RequestKind,
     signal: AbortSignal,
   ): Promise<Dispatcher.ResponseData> {
     return request(url, {
       dispatcher: this.agent,
-      method: 'GET',
-      headers: { 'user-agent': USER_AGENT, accept: 'text/html' },
+      method: kind.method,
+      headers: { 'user-agent': USER_AGENT, accept: kind.accept },
       signal,
     });
   }

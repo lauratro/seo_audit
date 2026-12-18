@@ -109,7 +109,7 @@ Testability: the IP and URL policies are pure functions with table-driven tests.
 ## Responsible crawling
 
 - Check robots.txt (via SafeFetcher, parsed with `robots-parser`) for the requested page before fetching it. Disallowed → audit rejected with a clear message. robots.txt 404 → proceed.
-- `broken_links`: HEAD requests (GET only on 405), max 50 links per audit, concurrency 5, same SafeFetcher rules.
+- `broken_links`: `SafeFetcher.checkLink` — HEAD, GET on 405 and to confirm a HEAD 404/410; max 50 links per audit (internal first), concurrency 5, at most 5 s per link and a 15 s total budget (`BROKEN_LINKS`, ADR 0002 rule 11); same SafeFetcher rules. `EngineModule` imports `FetcherModule` only for this check.
 - `@nestjs/throttler` on `POST /api/audits`, per IP.
 
 ## Audits API
